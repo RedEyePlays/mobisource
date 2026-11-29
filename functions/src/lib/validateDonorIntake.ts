@@ -21,7 +21,7 @@ export interface DonorIntakeInput {
   purchaseCost?: unknown
   condition?: unknown
   source?: unknown
-  supplierRef?: unknown
+  supplierId?: unknown
   purchaseCurrency?: unknown
   fxRateUsed?: unknown
   imei?: unknown
@@ -30,8 +30,11 @@ export interface DonorIntakeInput {
 }
 
 /**
- * Validates donor intake input per docs/SCHEMA.md §3. Throws on the first
- * problem found; callers should not attempt to partially apply the input.
+ * Validates donor intake input per docs/SCHEMA.md §3/§19. Throws on the
+ * first problem found; callers should not attempt to partially apply the
+ * input. Only checks supplierId's shape — whether it actually names an
+ * existing, active supplier needs a Firestore read, done by the caller
+ * inside its own transaction (same pattern as a SKU existence check).
  */
 export function validateDonorIntake(data: DonorIntakeInput): void {
   if (!Number.isInteger(data.purchaseCost) || (data.purchaseCost as number) < 0) {
@@ -42,6 +45,9 @@ export function validateDonorIntake(data: DonorIntakeInput): void {
   }
   if (!isDonorSource(data.source)) {
     throw new Error(`source must be one of ${SOURCES.join(', ')}.`)
+  }
+  if (typeof data.supplierId !== 'string' || !data.supplierId) {
+    throw new Error('supplierId is required.')
   }
   if (!isPurchaseCurrency(data.purchaseCurrency)) {
     throw new Error(`purchaseCurrency must be one of ${CURRENCIES.join(', ')}.`)

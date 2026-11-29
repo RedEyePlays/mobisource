@@ -7,6 +7,7 @@ function baseDonor(overrides: Partial<DonorIntakeInput> = {}): DonorIntakeInput 
     purchaseCost: 40000,
     condition: 'A',
     source: 'local',
+    supplierId: 'supplier1',
     purchaseCurrency: 'CAD',
     fxRateUsed: null,
     imei: '011112223334445',
@@ -59,5 +60,13 @@ describe('validateDonorIntake', () => {
   it('throws when imei is blank without imeiBlankReason', () => {
     expect(() => validateDonorIntake(baseDonor({ imei: '', imeiBlankReason: '' }))).toThrow()
     expect(() => validateDonorIntake(baseDonor({ imei: '', imeiBlankReason: '   ' }))).toThrow()
+  })
+
+  it('throws on a missing supplierId', () => {
+    expect(() => validateDonorIntake(baseDonor({ supplierId: undefined }))).toThrow(/supplierId/)
+  })
+
+  it('throws on an empty supplierId', () => {
+    expect(() => validateDonorIntake(baseDonor({ supplierId: '' }))).toThrow(/supplierId/)
   })
 })
