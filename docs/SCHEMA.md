@@ -96,9 +96,16 @@ imeiBlankReason  string    required when imei is blank (e.g. dead board, no disp
 purchaseCost     number    cents, CAD, all-in — already converted, see purchaseCurrency/fxRateUsed
 purchaseCurrency string    CAD | USD — currency the supplier was actually paid in
 fxRateUsed       number    rate applied to convert to CAD; null when purchaseCurrency is CAD
-purchaseDate     timestamp
+purchaseDate     timestamp user-entered — the day of the deal, not the day it was typed in
 source           string    local | china | trade-in
-supplierRef      string
+supplierRef      string    kept for old data; new intake fills it with the supplier's
+                            name, snapshotted from supplierId — see §19
+supplierId       string    the supplier this donor was bought from — see §19. A doc
+                            written before this field existed has none; every reader
+                            treats that the same as '', no backfill migration
+batchId          string    the phoneBatches doc this donor came from, '' for a
+                            single-phone intake — see §19. Same no-backfill treatment
+                            as supplierId
 condition        string    A | B | C | D — donor grade; maps to teardownProfiles.donorGrade
                             (A or B -> the model's *-AB profile, C or D -> the model's *-CD profile)
 status           string    intact | tornDown | resoldWhole
@@ -384,6 +391,62 @@ config/business
 ```
 
 See §11 for how `config/tax.rates` is picked and frozen, and where `hstNumber` is used.
+
+### `suppliers` — see §19
+
+```
+supplierId       string
+name             string    unique, ignoring case and extra whitespace — see §19
+country          string
+contact          object    { phone?, email? }
+notes            string
+active            bool     an inactive supplier stays readable (old phones still
+                            point at it) but can't take a new batch or a new
+                            single-phone intake
+```
+
+### `supplierNamesIndex` — internal, enforces `suppliers.name` uniqueness
+
+```
+supplierNamesIndex/{normalizedName}   -- doc id = name.trim().toLowerCase(),
+                                          extra whitespace collapsed
+  supplierId     string
+```
+
+Written in the same transaction as the `suppliers` doc it indexes — never a
+check-then-write, which two concurrent tabs could both pass before either
+writes. No UI ever reads this collection directly; it exists purely so
+`createSupplier`/`updateSupplier` can enforce uniqueness atomically. Same
+`staff read / write: if false` rules as every other collection.
+
+### `phoneBatches` — one purchase deal, see §19
+
+```
+batchId          string
+supplierId       string
+supplierName     string    snapshotted at receiving time — renaming the
+                            supplier later must never rewrite this
+purchaseDate     timestamp user-entered — the day of the deal, not today
+currency         string    CAD | USD — the currency actually paid
+fxRate           number    required (positive) when currency is USD; null
+                            when currency is CAD
+totalPaid        number    cents, in `currency`
+totalCAD         number    cents — Σ this batch's donors' purchaseCost,
+                            asserted equal at write time (see §19)
+phoneCount       number
+donorIds         array     [donorId, ...]
+notes            string
+createdAt        timestamp when the batch was recorded — used for "newest
+                            first" ordering, independent of a possibly
+                            backdated purchaseDate
+```
+
+Each phone's own cost lives on its `donors.purchaseCost` (and `supplierId`/
+`batchId` link it back) — not duplicated in an array on the batch doc.
+Expanding a batch in the UI queries `donors` by `batchId`. One source of
+truth per number (rule 4): the batch doc would otherwise carry the same
+costs Firestore already has, with no single writer keeping them in sync
+after the fact.
 
 ## 3.5 Teardown profiles
 
@@ -1119,3 +1182,107 @@ Revisiting an already-closed day (same screen, same date) shows that
 locked record instead of the input form. **The closes list**
 (`CloseList`) shows every past close, newest first, for reviewing
 variance history at a glance.
+
+---
+
+## 19. Suppliers and phone batches
+
+Before this, the only trace of where a donor phone came from was a
+free-text box (`donors.supplierRef`) — "Ali", "ali" and "Ali Wholesale"
+were three suppliers as far as the data knew, and a 10-phone deal for one
+price left no record linking the 10 together or checking that their
+per-phone costs actually added up to what was paid.
+
+### Suppliers (`suppliers`, §3)
+
+A real list: name (unique, ignoring case and extra whitespace — enforced
+by a `supplierNamesIndex/{normalizedName}` doc written in the same
+transaction as the supplier, never a check-then-write two tabs could both
+pass), country, contact, notes, active. `createSupplier`/`updateSupplier`
+are staff-only callables, same shape as `buyers.ts`. An inactive supplier
+stays readable (old phones still point at it) but is rejected by both
+`receivePhoneBatch` and single-phone `intakeDonor` for a new purchase.
+
+Single-phone intake (`intakeDonor`) now takes `supplierId` instead of a
+free-text box, looks the supplier up, and snapshots its current name into
+`supplierRef` — the same snapshot reasoning as everywhere else in this
+doc: renaming a supplier later must never rewrite a donor's history.
+
+### Purchase batches (`phoneBatches`, §3)
+
+One doc per deal — `receivePhoneBatch` writes, in a single transaction:
+the batch, one `donors` doc per phone (carrying `supplierId` and
+`batchId`), and one `receive` `stockMovements` row per phone, exactly as
+single-phone `intakeDonor` does. All of it lands or none of it does.
+
+**Cap: 200 phones per batch.** Each phone is 2 writes (donor + movement)
+plus 1 for the batch doc: `1 + 2×200 = 401`, safely under Firestore's
+500-write transaction limit with headroom to spare.
+
+### Splitting the batch total across phones
+
+A deal arrives one of three ways, and one rule covers all of them — a
+lump sum (split evenly), a price per phone (kept exactly, must sum to the
+total), or a mix (priced phones keep their price, the rest splits the
+remainder evenly). Priced phones summing to more than the total is always
+an error; if every phone is priced, they must sum to the total exactly —
+nothing is left to absorb a shortfall. The even split's leftover cents go
+one each to the first unpriced phones in order (there's no value-based
+tiebreak for an unpriced phone the way there is for teardown cost
+allocation, §4 — same reasoning `allocateShipping`, §7, already uses for
+its own remainder).
+
+**USD deals convert the batch total once**, at the entered rate, then
+spread that CAD total back across phones in proportion to how the
+paid-currency total was split — never converting each phone separately,
+since several independently-rounded conversions don't add up to one
+rounded conversion. This whole rule lives in one pure function,
+`splitPhoneBatchCost` (`functions/src/lib/splitPhoneBatchCost.ts`),
+written and unit-tested (including a property-style sweep across a range
+of totals, rates and phone counts) before `receivePhoneBatch` ever called
+it, per rule 3.
+
+**Invariant: `phoneBatches.totalCAD == Σ this batch's donors.purchaseCost`.**
+`splitPhoneBatchCost` guarantees this by construction, but
+`receivePhoneBatch` asserts it explicitly, right before writing anything,
+so a future change to that function can never silently drift the batch
+total and its donors' costs apart — exactly the failure mode this whole
+piece exists to prevent.
+
+**Nothing edits a batch's donor costs after the fact.** If a cost turns
+out to be wrong, the fix is a compensating `stockMovements` row (rule 4)
+reversing the original `receive` row and a new one at the corrected cost
+— the same "append-only ledger, never mutate a movement" shape every
+other correction in this system already follows (e.g. §15's stock
+adjustments). Not built here — flagged for whenever it's actually needed.
+
+### IMEIs
+
+The same IMEI twice inside one batch is rejected, naming both phone
+numbers (`"Duplicate IMEI ... on phone 2 and phone 5."`). An IMEI that
+matches an existing `intact` donor warns and does not block — same
+reasoning as single-phone `intakeDonor` (§3): a re-purchase and a
+data-entry mistake look the same at intake time, and the person doing
+intake is better placed to judge which than a hard rule is. Firestore
+`in` queries take at most 30 values, so the lookup against existing
+donors is chunked.
+
+### Screens
+
+**Phone batches** (`PhoneBatchList`) — newest-first (by `createdAt`):
+date, supplier, phone count, CAD total, and the paid currency/rate if
+USD. Expanding a row queries `donors` by `batchId` for that batch's
+phones and their costs (§3's note on why that's not duplicated onto the
+batch doc).
+
+**Receive batch** (`ReceivePhoneBatchForm`) — supplier dropdown (active
+suppliers only), purchase date, currency, FX rate (only when USD), total,
+source, notes, then stacked phone-row cards (model, IMEI or why there's
+none, grade, optional own price, notes) — not a sideways-scrolling table,
+since this form gets used standing at a bench on a phone. "+ Add phone"
+copies the model and grade from the row above, since a deal is usually N
+of the same thing. After saving, each phone's CAD cost and any IMEI
+warnings are shown before returning to the list.
+
+Single-phone intake (`DonorForm`) picks the supplier from the same
+dropdown instead of typing a free-text ref.
