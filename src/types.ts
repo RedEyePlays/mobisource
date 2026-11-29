@@ -99,6 +99,8 @@ export interface Donor {
   purchaseDate: Timestamp
   source: DonorSource
   supplierRef: string
+  supplierId: string
+  batchId: string
   condition: DonorCondition
   status: DonorStatus
   teardownId: string
@@ -106,6 +108,35 @@ export interface Donor {
   resoldDate: Timestamp | null
   resoldBuyerId: string
   notes: string
+}
+
+export interface SupplierContact {
+  phone?: string
+  email?: string
+}
+
+export interface Supplier {
+  supplierId: string
+  name: string
+  country: string
+  contact: SupplierContact
+  notes: string
+  active: boolean
+}
+
+export interface PhoneBatch {
+  batchId: string
+  supplierId: string
+  supplierName: string
+  purchaseDate: Timestamp
+  currency: PurchaseCurrency
+  fxRate: number | null
+  totalPaid: Cents
+  totalCAD: Cents
+  phoneCount: number
+  donorIds: string[]
+  notes: string
+  createdAt: Timestamp
 }
 
 export interface StockItem {
