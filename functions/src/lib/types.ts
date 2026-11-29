@@ -130,7 +130,12 @@ export interface Donor {
   fxRateUsed: number | null
   purchaseDate: Timestamp
   source: DonorSource
+  /** docs/SCHEMA.md §3 — kept for old data; new intake fills it with the supplier's name, snapshotted from `supplierId`. */
   supplierRef: string
+  /** docs/SCHEMA.md §19 — the supplier this donor was bought from. A doc written before this field existed has none; every reader treats that the same as '', no backfill migration. */
+  supplierId: string
+  /** docs/SCHEMA.md §19 — the phoneBatches doc this donor came from, '' for a single-phone intake. Same no-backfill treatment as supplierId. */
+  batchId: string
   condition: DonorCondition
   status: DonorStatus
   teardownId: string
@@ -138,6 +143,43 @@ export interface Donor {
   resoldDate: Timestamp | null
   resoldBuyerId: string
   notes: string
+}
+
+/** docs/SCHEMA.md §19 `suppliers.contact`. */
+export interface SupplierContact {
+  phone?: string
+  email?: string
+}
+
+/** `suppliers/{supplierId}` — docs/SCHEMA.md §19. */
+export interface Supplier {
+  supplierId: string
+  name: string
+  country: string
+  contact: SupplierContact
+  notes: string
+  active: boolean
+}
+
+/** One row of `phoneBatches` as seen from a `donors` query by `batchId` — not stored on the batch doc itself (docs/SCHEMA.md §19: one source of truth per number). */
+export interface PhoneBatch {
+  batchId: string
+  supplierId: string
+  /** Snapshotted at receiving time — renaming the supplier later must never rewrite this. */
+  supplierName: string
+  /** User-entered — the day of the deal, not the day it was typed in. */
+  purchaseDate: Timestamp
+  currency: PurchaseCurrency
+  /** Required (positive) when currency is 'USD'; null when currency is 'CAD'. */
+  fxRate: number | null
+  /** Batch total in the currency actually paid. */
+  totalPaid: Cents
+  /** Batch total in CAD — Σ this batch's donors' purchaseCost, asserted equal at write time. */
+  totalCAD: Cents
+  phoneCount: number
+  donorIds: string[]
+  notes: string
+  createdAt: Timestamp
 }
 
 /** `stockItems/{itemId}` */

@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
+import { collection, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
-import { functions } from '../firebase'
-import type { DonorCondition, DonorSource, PurchaseCurrency } from '../types'
+import { db, functions } from '../firebase'
+import type { DonorCondition, DonorSource, PurchaseCurrency, Supplier } from '../types'
 
 const CONDITIONS: readonly DonorCondition[] = ['A', 'B', 'C', 'D']
 const SOURCES: readonly DonorSource[] = ['local', 'china', 'trade-in']
@@ -16,7 +17,7 @@ interface DonorFormState {
   purchaseCurrency: PurchaseCurrency
   fxRateUsed: string
   source: DonorSource
-  supplierRef: string
+  supplierId: string
   condition: DonorCondition
 }
 
@@ -28,7 +29,7 @@ const initialForm: DonorFormState = {
   purchaseCurrency: 'CAD',
   fxRateUsed: '',
   source: 'local',
-  supplierRef: '',
+  supplierId: '',
   condition: 'A',
 }
 
@@ -39,9 +40,24 @@ interface IntakeDonorResult {
 
 export default function DonorForm({ onDone }: { onDone: () => void }) {
   const [form, setForm] = useState<DonorFormState>(initialForm)
+  const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [error, setError] = useState('')
   const [warning, setWarning] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      const snap = await getDocs(query(collection(db, 'suppliers'), where('active', '==', true)))
+      if (!cancelled) {
+        setSuppliers(snap.docs.map((d) => d.data() as Supplier).sort((a, b) => a.name.localeCompare(b.name)))
+      }
+    }
+    load()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   function field<K extends keyof DonorFormState>(name: K) {
     return {
@@ -66,7 +82,7 @@ export default function DonorForm({ onDone }: { onDone: () => void }) {
         purchaseCurrency: form.purchaseCurrency,
         fxRateUsed: form.purchaseCurrency === 'CAD' ? null : Number(form.fxRateUsed),
         source: form.source,
-        supplierRef: form.supplierRef,
+        supplierId: form.supplierId,
         condition: form.condition,
       })
 
@@ -152,8 +168,17 @@ export default function DonorForm({ onDone }: { onDone: () => void }) {
         </label>
 
         <label className="field">
-          Supplier ref
-          <input {...field('supplierRef')} className="input" />
+          Supplier
+          <select {...field('supplierId')} className="select" required>
+            <option value="" disabled>
+              Select a supplier
+            </option>
+            {suppliers.map((s) => (
+              <option key={s.supplierId} value={s.supplierId}>
+                {s.name}
+              </option>
+            ))}
+          </select>
         </label>
 
         <label className="field">

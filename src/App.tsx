@@ -21,7 +21,11 @@ import ExpenseForm from './expenses/ExpenseForm'
 import DailyCloseTabs from './dailyClose/DailyCloseTabs'
 import TeardownProfileList from './teardownProfiles/TeardownProfileList'
 import TeardownProfileForm from './teardownProfiles/TeardownProfileForm'
-import type { Buyer, SalesOrder, Sku, TeardownProfile } from './types'
+import SupplierList from './suppliers/SupplierList'
+import SupplierForm from './suppliers/SupplierForm'
+import PhoneBatchList from './phoneBatches/PhoneBatchList'
+import ReceivePhoneBatchForm from './phoneBatches/ReceivePhoneBatchForm'
+import type { Buyer, SalesOrder, Sku, Supplier, TeardownProfile } from './types'
 
 type Section =
   | 'pos'
@@ -32,6 +36,8 @@ type Section =
   | 'teardownProfiles'
   | 'skus'
   | 'buyers'
+  | 'suppliers'
+  | 'phoneBatches'
   | 'orders'
   | 'receiving'
   | 'expenses'
@@ -48,6 +54,8 @@ const NAV: { key: Section; label: string }[] = [
   { key: 'teardownProfiles', label: 'Teardown profiles' },
   { key: 'skus', label: 'SKUs' },
   { key: 'buyers', label: 'Buyers' },
+  { key: 'suppliers', label: 'Suppliers' },
+  { key: 'phoneBatches', label: 'Phone batches' },
   { key: 'orders', label: 'Orders' },
   { key: 'receiving', label: 'Receiving' },
   { key: 'expenses', label: 'Expenses' },
@@ -59,7 +67,7 @@ function AppShell() {
   const { loading, user, isStaff } = useAuth()
   const [section, setSection] = useState<Section>('pos')
   const [view, setView] = useState<View>('list')
-  const [editingRecord, setEditingRecord] = useState<Sku | Buyer | TeardownProfile | null>(null)
+  const [editingRecord, setEditingRecord] = useState<Sku | Buyer | TeardownProfile | Supplier | null>(null)
   const [returningOrder, setReturningOrder] = useState<SalesOrder | null>(null)
 
   if (loading) {
@@ -156,6 +164,27 @@ function AppShell() {
       )}
       {section === 'buyers' && view === 'form' && (
         <BuyerForm buyer={editingRecord as Buyer | null} onDone={() => setView('list')} />
+      )}
+
+      {section === 'suppliers' && view === 'list' && (
+        <SupplierList
+          onCreate={() => {
+            setEditingRecord(null)
+            setView('form')
+          }}
+          onEdit={(supplier) => {
+            setEditingRecord(supplier)
+            setView('form')
+          }}
+        />
+      )}
+      {section === 'suppliers' && view === 'form' && (
+        <SupplierForm supplier={editingRecord as Supplier | null} onDone={() => setView('list')} />
+      )}
+
+      {section === 'phoneBatches' && view === 'list' && <PhoneBatchList onCreate={() => setView('form')} />}
+      {section === 'phoneBatches' && view === 'form' && (
+        <ReceivePhoneBatchForm onDone={() => setView('list')} />
       )}
 
       {section === 'orders' && view === 'list' && (
