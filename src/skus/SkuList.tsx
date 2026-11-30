@@ -11,6 +11,7 @@ import type { DataListColumn } from '../components/DataList'
 import { ActiveBadge } from '../components/StatusBadge'
 import OverflowMenu from '../components/OverflowMenu'
 import { accessoryCategoryLabel, skuKindLabel, skuLabel } from '../lib/labels'
+import { unnumberedSkuBannerText, unnumberedSkuCount } from './unnumberedSkus'
 import type { AccessoryCategory, Sku, SkuKind } from '../types'
 
 const PAGE_SIZE = 50
@@ -51,6 +52,9 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
   const [printingCode, setPrintingCode] = useState<string | null>(null)
   const [printStatus, setPrintStatus] = useState<Record<string, 'ok' | 'error' | undefined>>({})
 
+  const [assigningNumbers, setAssigningNumbers] = useState(false)
+  const [assignedMessage, setAssignedMessage] = useState('')
+
   useEffect(() => {
     let cancelled = false
 
@@ -79,6 +83,11 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
       return matchesSearch(sku, q)
     })
   }, [skus, query_, kindFilter, categoryFilter, activeFilter])
+
+  // Over the full loaded catalog (skus), not the current filter/page — a
+  // SKU with no skuNumber predates PR #27's assignSkuNumbers-at-create and
+  // can't be found by its number at checkout until this runs once.
+  const unnumberedCount = useMemo(() => unnumberedSkuCount(skus), [skus])
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const pageSkus = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE)
@@ -131,6 +140,24 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
       setRefreshKey((k) => k + 1)
     } catch (err) {
       setError((err as Error).message)
+    }
+  }
+
+  async function handleAssignSkuNumbers() {
+    setError('')
+    setAssignedMessage('')
+    setAssigningNumbers(true)
+    try {
+      const assignSkuNumbers = httpsCallable<Record<string, never>, { assigned: number }>(functions, 'assignSkuNumbers')
+      const response = await assignSkuNumbers({})
+      setAssignedMessage(
+        response.data.assigned === 1 ? 'Numbered 1 SKU.' : `Numbered ${response.data.assigned} SKUs.`,
+      )
+      setRefreshKey((k) => k + 1)
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setAssigningNumbers(false)
     }
   }
 
@@ -238,6 +265,20 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
           </>
         }
       />
+
+      {unnumberedCount > 0 && (
+        <div className="banner-warning mb-2 flex items-center justify-between gap-3">
+          <span>{unnumberedSkuBannerText(unnumberedCount)}</span>
+          <button
+            onClick={() => void handleAssignSkuNumbers()}
+            disabled={assigningNumbers}
+            className="btn-secondary btn-sm shrink-0"
+          >
+            {assigningNumbers ? 'Numbering…' : 'Number existing SKUs'}
+          </button>
+        </div>
+      )}
+      {assignedMessage && <p className="banner-success mb-2">{assignedMessage}</p>}
 
       <Toolbar
         search={query_}
