@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
+import PageHeader from '../components/PageHeader'
 import type { DonorCondition, DonorSource, PurchaseCurrency, Supplier } from '../types'
 
 const CONDITIONS: readonly DonorCondition[] = ['A', 'B', 'C', 'D']
@@ -100,7 +101,7 @@ export default function DonorForm({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
-      <h2 className="page-title mb-4">Intake donor</h2>
+      <PageHeader title="Intake donor" />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <label className="field">
           Model

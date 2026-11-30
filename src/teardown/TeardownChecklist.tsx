@@ -6,12 +6,10 @@ import { allocateDonorCost, mapDonorGradeToProfileGrade } from './allocation'
 import { printHarvestedLabel } from '../printing/printClient'
 import PartRow from './PartRow'
 import type { PartOutcome } from './PartRow'
+import Money, { formatMoney } from '../components/Money'
+import { modelLabel, partTypeLabel } from '../lib/labels'
 import { cents } from '../types'
-import type { Cents, Donor, Sku, StockItem, TeardownProfile } from '../types'
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
+import type { Donor, Sku, StockItem, TeardownProfile } from '../types'
 
 interface RowState {
   outcome: PartOutcome
@@ -245,10 +243,10 @@ export default function TeardownChecklist({
       <button onClick={onBack} className="text-muted mb-2">
         ← Back to search
       </button>
-      <h2 className="page-title text-2xl">{donor.model}</h2>
+      <h2 className="page-title text-2xl">{modelLabel(donor.model)}</h2>
       <p className="text-muted mb-4">
         {donor.imei || `IMEI blank — ${donor.imeiBlankReason}`} · Condition {donor.condition} ·{' '}
-        {formatCents(donor.purchaseCost)}
+        {formatMoney(donor.purchaseCost)}
       </p>
 
       <div className="flex flex-col gap-3">
@@ -260,7 +258,7 @@ export default function TeardownChecklist({
             <PartRow
               key={skuCode}
               skuCode={skuCode}
-              label={sku.partType ?? skuCode}
+              label={sku.partType ? partTypeLabel(sku.partType) : skuCode}
               outcome={row.outcome}
               reason={row.reason}
               allocatedPreview={allocatedBySkuCode.get(skuCode) ?? null}
@@ -297,7 +295,7 @@ export default function TeardownChecklist({
                     onClick={() => addPart(sku)}
                     className="card active:bg-slate-100 dark:active:bg-slate-800 px-3 py-3 text-left"
                   >
-                    <div className="font-medium">{sku.partType}</div>
+                    <div className="font-medium">{sku.partType ? partTypeLabel(sku.partType) : sku.skuCode}</div>
                     <div className="text-muted font-mono text-sm">{sku.skuCode}</div>
                   </button>
                 ))}
@@ -316,8 +314,8 @@ export default function TeardownChecklist({
 
       {preview.allocations && (
         <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
-          <p className="num-lg">
-            Total allocated: {formatCents(donor.purchaseCost)} across {preview.allocations.length}{' '}
+          <p className="num-lg flex items-center gap-1">
+            Total allocated: <Money amount={donor.purchaseCost} size="lg" /> across {preview.allocations.length}{' '}
             {preview.allocations.length === 1 ? 'part' : 'parts'}
           </p>
         </div>

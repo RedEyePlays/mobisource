@@ -1,13 +1,10 @@
 import { useState } from 'react'
+import Money from '../components/Money'
 import type { Cents } from '../types'
 
 export type PartOutcome = 'harvested' | 'scrapped' | 'notHarvested'
 
 const SCRAP_REASON_PRESETS = ['Cracked', 'Water damage', 'No power', 'Bent / warped', 'Missing parts']
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
 
 interface PartRowProps {
   skuCode: string
@@ -42,9 +39,7 @@ export default function PartRow({
           <div className="text-muted font-mono text-sm">{skuCode}</div>
         </div>
         <div className="flex items-center gap-2">
-          {outcome === 'harvested' && allocatedPreview != null && (
-            <span className="num-lg">{formatCents(allocatedPreview)}</span>
-          )}
+          {outcome === 'harvested' && allocatedPreview != null && <Money amount={allocatedPreview} size="lg" />}
           {onRemove && (
             <button onClick={onRemove} className="text-muted px-2 py-1 text-sm" aria-label={`Remove ${label}`}>
               Remove

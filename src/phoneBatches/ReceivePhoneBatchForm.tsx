@@ -3,6 +3,8 @@ import type { FormEvent } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
+import PageHeader from '../components/PageHeader'
+import Money from '../components/Money'
 import type { Cents, DonorCondition, DonorSource, PurchaseCurrency, Supplier } from '../types'
 
 const CONDITIONS: readonly DonorCondition[] = ['A', 'B', 'C', 'D']
@@ -11,10 +13,6 @@ const CURRENCIES: readonly PurchaseCurrency[] = ['CAD', 'USD']
 
 function dollarsToCents(value: string): number {
   return Math.round(Number(value) * 100)
-}
-
-function formatCents(cents: number) {
-  return `$${(cents / 100).toFixed(2)}`
 }
 
 interface PhoneRowState {
@@ -119,7 +117,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
   if (result) {
     return (
       <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
-        <h2 className="page-title mb-4">Batch received</h2>
+        <PageHeader title="Batch received" />
 
         {result.imeiWarnings.length > 0 && (
           <div className="banner-warning mb-4 flex flex-col gap-1">
@@ -136,7 +134,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
                 <div className="font-medium">{phone.model || `Phone ${i + 1}`}</div>
                 <div className="text-muted font-mono text-sm">{phone.imei || phone.imeiBlankReason}</div>
               </div>
-              <span className="num-md">{formatCents(result.phoneCostsCAD[i])}</span>
+              <Money amount={result.phoneCostsCAD[i]} size="md" />
             </div>
           ))}
         </div>
@@ -150,7 +148,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
 
   return (
     <div className="p-4 sm:p-6 md:mx-auto md:max-w-2xl">
-      <h2 className="page-title mb-4">Receive a phone batch</h2>
+      <PageHeader title="Receive a phone batch" />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <label className="field">
           Supplier
