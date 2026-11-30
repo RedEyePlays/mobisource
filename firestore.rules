@@ -115,6 +115,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Enforces skus.barcode uniqueness (docs/SCHEMA.md §1), same pattern
+    // as supplierNamesIndex — no UI reads this directly, but every
+    // collection gets explicit rules regardless.
+    match /skuBarcodeIndex/{barcode} {
+      allow read: if isStaff();
+      allow write: if false;
+    }
+
     // salesOrders/{orderId}/costs/{costId} (docs/SCHEMA.md §20). A
     // recursive-wildcard match rather than a nested one under salesOrders:
     // the reports layer reads costs across every order at once via
