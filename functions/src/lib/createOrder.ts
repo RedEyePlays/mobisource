@@ -338,7 +338,13 @@ export async function createOrder(
     // docs/SCHEMA.md §21 — discount instructions, never a client-supplied
     // price: every line above was just resolved server-side (or converted
     // from a frozen USD amount), and that's the only input a discount is
-    // ever applied on top of.
+    // ever applied on top of. `finalLines` is what actually gets written —
+    // it may hold more entries than `lines` did, since a sale discount that
+    // doesn't divide evenly across a bulk line's units splits that one line
+    // into two (applyDiscounts) rather than rejecting the whole sale; `lines`
+    // itself is kept as the pre-split, one-per-requested-line array that the
+    // override audit trail below still indexes into.
+    let finalLines: OrderLine[] = lines
     let orderDiscounts: OrderDiscounts | undefined
     if (lineOverrideRequests.length > 0 || saleDiscountRequest) {
       const overrideInstructions: LineOverrideInstruction[] = lineOverrideRequests.map((req) => {
@@ -360,10 +366,6 @@ export async function createOrder(
         qty: line.qty,
       }))
       const result = applyDiscounts(discountLines, overrideInstructions, saleDiscountInstruction)
-
-      lines.forEach((line, i) => {
-        line.unitPrice = result.unitPrices[i]
-      })
 
       // result.lineOverrides is produced by applying overrideInstructions in
       // the same order it was given, which is the same order as
@@ -393,9 +395,19 @@ export async function createOrder(
             }
           : null,
       }
+
+      // Rebuild the actual order lines from applyDiscounts' result — each
+      // entry's sourceIndex points back into `lines` (pre-split) for every
+      // field a discount never touches (skuCode, itemId, unitCost,
+      // listUnitPrice); only unitPrice/qty come from the split itself.
+      finalLines = result.lines.map((applied) => ({
+        ...lines[applied.sourceIndex],
+        unitPrice: applied.unitPrice,
+        qty: applied.qty,
+      }))
     }
 
-    const subtotal = cents(lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0))
+    const subtotal = cents(finalLines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0))
 
     // A preview only — confirmOrder recomputes and freezes the real tax at
     // confirm time, re-reading both the buyer's taxStatus and this config
@@ -415,7 +427,7 @@ export async function createOrder(
     const order: WithFieldValue<SalesOrder> = {
       orderId: orderRef.id,
       buyerId,
-      lines,
+      lines: finalLines,
       subtotal,
       tax,
       taxRateBps: appliedRateBps,
@@ -443,7 +455,7 @@ export async function createOrder(
       tax,
       taxRateBps: appliedRateBps,
       total,
-      lines,
+      lines: finalLines,
       discounts: orderDiscounts ?? null,
       currency,
       fxRate,

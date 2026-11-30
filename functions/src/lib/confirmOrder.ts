@@ -255,17 +255,31 @@ export async function confirmOrder(
       }
     })
 
-    const bulkStockRefs = bulkLines.map((line) => db.collection('bulkStock').doc(line.skuCode))
+    // Grouped by skuCode, not one ref per line: a sale-discount split
+    // (applyDiscounts.ts, docs/SCHEMA.md §21) can give one bulk SKU two
+    // order lines. Reading/decrementing per line would read the same
+    // bulkStock doc twice in this same transaction (both calls seeing the
+    // same pre-decrement qtyOnHand) and then write it twice — last write
+    // wins, silently undercounting the decrement by every line but the
+    // last. Summing first and writing once per SKU decrements by the full
+    // combined qty regardless of how many lines it's split across.
+    const bulkQtyBySkuCode = new Map<string, number>()
+    for (const line of bulkLines) {
+      bulkQtyBySkuCode.set(line.skuCode, (bulkQtyBySkuCode.get(line.skuCode) ?? 0) + line.qty)
+    }
+    const bulkSkuCodes = [...bulkQtyBySkuCode.keys()]
+    const bulkStockRefs = bulkSkuCodes.map((skuCode) => db.collection('bulkStock').doc(skuCode))
     const bulkStockSnaps = await Promise.all(bulkStockRefs.map((ref) => tx.get(ref)))
     const newQtyOnHand = bulkStockSnaps.map((snap, i) => {
-      const line = bulkLines[i]
+      const skuCode = bulkSkuCodes[i]
+      const totalQty = bulkQtyBySkuCode.get(skuCode)!
       if (!snap.exists) {
-        throw new Error(`bulkStock not found: ${line.skuCode}`)
+        throw new Error(`bulkStock not found: ${skuCode}`)
       }
       const stock = snap.data() as BulkStock
-      const remaining = stock.qtyOnHand - line.qty
+      const remaining = stock.qtyOnHand - totalQty
       if (remaining < 0) {
-        throw new Error(`Not enough stock for ${line.skuCode}: have ${stock.qtyOnHand}, need ${line.qty}.`)
+        throw new Error(`Not enough stock for ${skuCode}: have ${stock.qtyOnHand}, need ${totalQty}.`)
       }
       return remaining
     })
@@ -295,9 +309,14 @@ export async function confirmOrder(
       tx.set(movementRef, movement)
     })
 
-    bulkLines.forEach((line, i) => {
-      tx.update(bulkStockRefs[i], { qtyOnHand: newQtyOnHand[i] })
+    // One bulkStock write per unique SKU (grouped above), but still one
+    // 'sale' ledger row per order line — a split line's two rows, same
+    // skuCode, together still account for the exact qty decremented above.
+    bulkStockRefs.forEach((ref, i) => {
+      tx.update(ref, { qtyOnHand: newQtyOnHand[i] })
+    })
 
+    bulkLines.forEach((line) => {
       const movementRef = db.collection('stockMovements').doc()
       const movement: WithFieldValue<StockMovement> = {
         movementId: movementRef.id,

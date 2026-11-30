@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { collection, collectionGroup, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
-import type { BulkReceipt, Buyer, Donor, Expense, OrderCost, SalesOrder, Sku, StockItem, StockMovement } from '../types'
-import { netCostSharesByItem } from './aggregations'
+import type { BulkReceipt, Buyer, Donor, Expense, OrderCost, Return, SalesOrder, Sku, StockItem, StockMovement } from '../types'
+import { netCostSharesByLine } from './aggregations'
 import DonorRoiReport from './DonorRoiReport'
 import MarginReport from './MarginReport'
 import YieldReport from './YieldReport'
@@ -45,12 +45,13 @@ export default function Reports() {
   const [bulkReceipts, setBulkReceipts] = useState<BulkReceipt[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [orderCosts, setOrderCosts] = useState<OrderCost[]>([])
+  const [returns, setReturns] = useState<Return[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
 
   const now = useMemo(() => new Date(), [refreshKey])
-  const netCostShareByItemId = useMemo(
-    () => netCostSharesByItem(salesOrders, orderCosts),
+  const netCostShareByLine = useMemo(
+    () => netCostSharesByLine(salesOrders, orderCosts),
     [salesOrders, orderCosts],
   )
 
@@ -69,6 +70,7 @@ export default function Reports() {
         receiptsSnap,
         expensesSnap,
         orderCostsSnap,
+        returnsSnap,
       ] = await Promise.all([
         getDocs(collection(db, 'donors')),
         getDocs(collection(db, 'stockItems')),
@@ -79,6 +81,7 @@ export default function Reports() {
         getDocs(collection(db, 'bulkReceipts')),
         getDocs(collection(db, 'expenses')),
         getDocs(collectionGroup(db, 'costs')),
+        getDocs(collection(db, 'returns')),
       ])
       if (cancelled) return
 
@@ -91,6 +94,7 @@ export default function Reports() {
       setBulkReceipts(receiptsSnap.docs.map((d) => d.data() as BulkReceipt))
       setExpenses(expensesSnap.docs.map((d) => d.data() as Expense))
       setOrderCosts(orderCostsSnap.docs.map((d) => d.data() as OrderCost))
+      setReturns(returnsSnap.docs.map((d) => d.data() as Return))
       setLoading(false)
     }
 
@@ -129,7 +133,15 @@ export default function Reports() {
       ) : (
         <>
           {tab === 'donorRoi' && <DonorRoiReport donors={donors} stockItems={stockItems} />}
-          {tab === 'margin' && <MarginReport stockItems={stockItems} netCostShareByItemId={netCostShareByItemId} />}
+          {tab === 'margin' && (
+            <MarginReport
+              stockItems={stockItems}
+              salesOrders={salesOrders}
+              returns={returns}
+              skus={skus}
+              netCostShareByLine={netCostShareByLine}
+            />
+          )}
           {tab === 'yield' && <YieldReport stockItems={stockItems} skus={skus} />}
           {tab === 'aging' && <AgingReportView stockItems={stockItems} now={now} />}
           {tab === 'buyerRevenue' && <BuyerRevenueReport salesOrders={salesOrders} buyers={buyers} />}

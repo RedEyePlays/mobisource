@@ -55,9 +55,24 @@ export interface AppliedSaleDiscount {
   amountCents: Cents
 }
 
+export interface AppliedLine {
+  /** Index into the `lines` array passed to applyDiscounts this came from — repeats when a line split (below). */
+  sourceIndex: number
+  unitPrice: Cents
+  qty: number
+}
+
 export interface ApplyDiscountsResult {
-  /** Final per-unit price, same order/length as the `lines` input. */
-  unitPrices: Cents[]
+  /**
+   * The final lines — not necessarily one per input line. A sale discount's
+   * per-line share doesn't always divide evenly across a bulk line's units
+   * (docs/SCHEMA.md §21): rather than reject the whole sale over cent-level
+   * luck, that line splits into two — most units at the floor price, the
+   * remainder at one cent more — so Σ unitPrice×qty always lands on the
+   * line's exact discounted share. A serialized line is always qty 1, so
+   * `newTotal % 1` is always 0 and it never splits.
+   */
+  lines: AppliedLine[]
   lineOverrides: AppliedLineOverride[]
   saleDiscount: AppliedSaleDiscount | null
 }
@@ -86,10 +101,15 @@ export function applyDiscounts(
   }
 
   const overrideByIndex = new Map(overrides.map((o) => [o.index, o]))
-  let unitPrices: Cents[] = lines.map((line, i) => {
+  const unitPrices: Cents[] = lines.map((line, i) => {
     const override = overrideByIndex.get(i)
     return cents(override ? override.unitPrice : line.listUnitPrice)
   })
+  let resultLines: AppliedLine[] = lines.map((line, i) => ({
+    sourceIndex: i,
+    unitPrice: unitPrices[i],
+    qty: line.qty,
+  }))
 
   const lineOverrides: AppliedLineOverride[] = overrides.map((o) => {
     const line = lines[o.index]
@@ -125,23 +145,34 @@ export function applyDiscounts(
 
     const perLineDiscount = proportionalSplit(amountCents, lineTotals)
 
-    unitPrices = lines.map((line, i) => {
+    resultLines = lines.flatMap((line, i) => {
       const newTotal = lineTotals[i] - perLineDiscount[i]
       if (newTotal < 0) {
         // Should be unreachable given amountCents <= subtotal above — a
         // loud failure here beats a silently negative line.
         throw new Error(`Discount share for line ${i} exceeds its own total.`)
       }
-      if (newTotal % line.qty !== 0) {
-        throw new Error(
-          `This sale discount can't be split evenly across line ${i}'s ${line.qty} units — adjust the discount, or override that line directly.`,
-        )
+      if (newTotal % line.qty === 0) {
+        return [{ sourceIndex: i, unitPrice: cents(newTotal / line.qty), qty: line.qty }]
       }
-      return cents(newTotal / line.qty)
+      // Doesn't divide evenly across this line's units — never reject the
+      // sale over cent-level luck (docs/SCHEMA.md §21). Split into two
+      // lines instead: most units at the floor price, the remainder
+      // (r = newTotal % qty) at one cent more. (qty-r)*base + r*(base+1)
+      // == qty*base + r == newTotal exactly, so Σ line totals is still
+      // the line's exact discounted share, cent for cent. A serialized
+      // line is always qty 1, so newTotal % 1 is always 0 and this branch
+      // is never reached for one.
+      const r = newTotal % line.qty
+      const base = Math.floor(newTotal / line.qty)
+      return [
+        { sourceIndex: i, unitPrice: cents(base), qty: line.qty - r },
+        { sourceIndex: i, unitPrice: cents(base + 1), qty: r },
+      ]
     })
 
     appliedSaleDiscount = { type: saleDiscount.type, value: saleDiscount.value, amountCents: cents(amountCents) }
   }
 
-  return { unitPrices, lineOverrides, saleDiscount: appliedSaleDiscount }
+  return { lines: resultLines, lineOverrides, saleDiscount: appliedSaleDiscount }
 }

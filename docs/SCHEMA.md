@@ -822,11 +822,13 @@ with no special-casing) and creates one via the existing `createBuyer`
 callable the first time none exists. A cashier can swap in a real buyer
 for wholesale pricing before charging.
 
-**Known gap:** `Margin per part SKU` / `Donor ROI by model` / `Yield rate`
-/ `Aging` (§9) are all derived from `stockItems`, so a bulk sale doesn't
-appear in any of them — only `Buyer revenue` (derived from `salesOrders`)
-reflects it. Not addressed here. (An accessory sale has the same gap, for
-the same reason, and never should appear there anyway — §21.)
+**Known gap:** `Donor ROI by model` / `Yield rate` / `Aging` (§9) are all
+derived from `stockItems`, so a bulk sale doesn't appear in any of them —
+only `Buyer revenue` (derived from `salesOrders`) reflects it. Not
+addressed here. (An accessory sale has the same gap, for the same reason,
+and never should appear there anyway — §21.) `Margin per part SKU` is the
+one exception: `bulkMarginBySku` (§20) covers bulk/accessory SKUs
+separately, and `MarginReport.tsx` shows both kinds together.
 
 **Scanning, discounts, split payments, quick-add, park/resume, and
 reprint** are all additions to this same screen — see §21.
@@ -838,7 +840,7 @@ reprint** are all additions to this same screen — see §21.
 | Report | Source |
 |---|---|
 | Value on hand | Σ allocatedCost where status = inStock, + bulkStock qty × avgLandedCost |
-| Margin per part SKU | soldPrice − allocatedCost, grouped by skuCode |
+| Margin per part SKU | soldPrice − allocatedCost, grouped by skuCode (parts: `stockItems`; bulk/accessories: `bulkMarginBySku`, §20) |
 | Donor ROI by model | Σ soldPrice of children ÷ donorCost, grouped by donor model |
 | Yield rate | scrapped items ÷ total items created, by model |
 | Aging | days since createdAt where status = inStock |
@@ -846,7 +848,7 @@ reprint** are all additions to this same screen — see §21.
 
 **Donor ROI by model is the one that changes what you buy.** After 20 teardowns it tells you which models to chase locally and which to stop paying mint prices for.
 
-**None of these ever include an accessory SKU** (§21) — every one above is keyed by `partType`/`model`/`donor`/`grade`, none of which an accessory has, so an accessory sale is invisible to this whole table by construction, the same way a bulk part sale already is (§8's "Known gap"). Only `Buyer revenue` (plain `salesOrders`, no part-specific field) picks it up.
+**None of these ever include an accessory SKU** (§21) — every one above is keyed by `partType`/`model`/`donor`/`grade`, none of which an accessory has, so an accessory sale is invisible to this whole table by construction, the same way a bulk part sale already is (§8's "Known gap"). `Buyer revenue` (plain `salesOrders`, no part-specific field) picks it up, and so does `Margin per part SKU`, via `bulkMarginBySku` (§20) — the one report in this table that does show bulk/accessory SKUs.
 
 ---
 
@@ -1131,9 +1133,11 @@ return needs no special handling: it goes back to `inStock`, correctly
 falls out of the sold set, and is counted in `inStockCount` like any other
 unit — the sale really is void, so nothing should look like a loss there.
 
-Bulk returns are outside `marginBySku`'s scope, same as bulk sales
-already are (§8's "Known gap") — bulk items have no per-unit
-`stockItems` doc for the report to key off of.
+Bulk items have no per-unit `stockItems` doc, so they stay outside
+`marginBySku`'s own scope — but they're no longer outside the margin
+report entirely: `bulkMarginBySku` (§20) covers them, reading confirmed
+orders and `returns` directly, and `MarginReport.tsx` shows both
+functions' rows together.
 
 **Net margin** (§20): `marginBySku` takes an optional second argument, a
 `Map<itemId, Cents>` of each sold item's share of its order's sale costs,
@@ -1626,22 +1630,69 @@ specifically to support this query.
 
 ### Net margin
 
-Per-item net margin = `soldPrice` − `allocatedCost` − that item's share of
-its own order's `costs`, the share split proportional to sale price within
-the order (same `proportionalSplit` shape as everything else here), shares
-always summing to exactly the order's total cost. **Never stored** —
-`netCostSharesByItem` (`src/reports/aggregations.ts`) recomputes it from
-`salesOrders` + `costs` every time the report runs, so a cost added after
-the fact is picked up automatically, with no stale cached share to
-invalidate. Scoped to serialized items only (bulk lines have no `itemId`
-to key a share on) — matching every worked example here, an overseas
-screen sale, never the separate bulk/local-vs-export reports this change
-doesn't touch.
+Every order line's net margin = its own gross margin − that line's share
+of its own order's `costs`, the share split proportional to line total
+(`unitPrice × qty`) across **every** line on the order — serialized and
+bulk alike, not serialized lines only — shares always summing to exactly
+the order's total cost (same `proportionalSplit` shape as everything else
+here). **Never stored** — `netCostSharesByLine`
+(`src/reports/aggregations.ts`) recomputes it from `salesOrders` + `costs`
+every time the report runs, so a cost added after the fact is picked up
+automatically, with no stale cached share to invalidate.
 
-`marginBySku` (§9/§13) takes this share map as an optional second
-argument and adds a `totalNetMargin` column next to the existing (gross)
+Keyed by line, not only by `itemId`: a serialized line's share is keyed by
+its `itemId`, as before. A bulk line has no `itemId` — and since a sale
+discount can split one order into two lines sharing the same `skuCode`
+(§21b above), `skuCode` alone isn't unique either — so a bulk line's share
+is keyed by `` `${orderId}#${lineIndex}` ``, the index taken over the
+order's full `lines` array in its original (serialized + bulk mixed)
+order. A line split by a sale discount gets two keys, one per resulting
+line, never merged or doubled.
+
+A line's net-margin subtraction is its *full* share, whether or not that
+line was later returned — the order's shipping/courier/payment fees were
+genuinely spent at the time of sale, same as a serialized item's
+`allocatedCost` is never un-spent by a return.
+
+`marginBySku` (§9/§13, serialized only — unchanged by this) and
+`bulkMarginBySku` (below) both take this share map as an optional last
+argument and add a `totalNetMargin` column next to the existing (gross)
 `totalMargin` — `null`, not `0`, when no share map is supplied, so a
 caller that hasn't wired up order costs renders unchanged.
+
+### Bulk margin
+
+`marginBySku` reads `stockItems`, which only exist for serialized parts —
+a bulk SKU (every accessory, aftermarket parts sold by qty) gets no
+margin row from it at all. `bulkMarginBySku` (`src/reports/
+aggregations.ts`) fills that in, reading confirmed/shipped/paid orders'
+bulk lines (never a `quoted` or `cancelled` order) and the `returns`
+collection directly, since a bulk SKU has no per-unit `status` field to
+fold a return into the way a `stockItem` does:
+
+```
+Revenue   Σ unitPrice × qty across that SKU's bulk lines on realized orders
+Cost      Σ unitCost × qty (the snapshot already on each line)
+Net       gross margin − that SKU's full net cost share (above)
+```
+
+**Returns, handled exactly like a serialized item's:** a **RESTOCK**
+return fully voids that qty — no revenue, no cost, as if it had never
+sold (mirrors a restocked `stockItem`'s `soldPrice` going back to
+`null`). A **WRITE-OFF** return zeroes only the revenue; the cost stays,
+a permanent loss (mirrors a written-off `stockItem` keeping its
+`allocatedCost` in `totalCost` while dropping out of revenue). Returns
+aren't matched back to a specific split order line — each `returns`
+doc's own line already carries the `unitPrice`/`unitCost` of whichever
+order line it was actually drawn from (`processReturn.ts`'s pooled
+consumption, §21b above), so summing by `skuCode` alone is exact.
+
+`MarginReport.tsx` shows one combined table — serialized rows from
+`marginBySku`, bulk rows from `bulkMarginBySku`, both carrying a `kind:
+'part' | 'accessory'` field (a serialized row is always `'part'`; a
+bulk row looks up its SKU's own `kind`, defaulting to `'part'` when
+missing, same "missing kind reads as part" convention as §21a) — with a
+parts/accessories filter and the same gross/net columns either way.
 
 ---
 
@@ -1695,7 +1746,12 @@ missing one, in `skuCode` order, in batches of 400 — each batch its own
 transaction that re-reads the counter and re-checks each SKU fresh
 (skipping any already numbered), so a second full run finds nothing left
 to do and an interrupted run's remainder is picked up correctly by
-re-running it.
+re-running it. **Triggered from the SKU list** (`SkuList.tsx`): a banner
+("N SKUs don't have a number yet") with a "Number existing SKUs" button
+shows whenever any loaded SKU (active or inactive) has no `skuNumber`,
+and disappears once none are left. The button disables itself while the
+callable runs; relying on the callable's own idempotency (above) means a
+double-click or a second run is harmless either way.
 
 **Number vs. barcode, by construction, never by convention:**
 `skuNumber` is capped at `9,999,999` (7 digits, `MAX_SKU_NUMBER` in
@@ -1765,11 +1821,23 @@ Sale discount           a dollar amount or percent off the whole sale,
 
 A line's price can never go below $0. A sale discount that can't be
 split into a whole number of cents per unit within a multi-unit bulk
-line (qty > 1) is **rejected outright**, with a clear error telling the
-cashier to override that line directly or adjust the discount — the
-alternative (approximate, or let the lines not quite add to the
-discounted subtotal) is exactly the "invisible until it isn't" failure
-mode CLAUDE.md's money-math rule exists to prevent.
+line (qty > 1) **never fails the sale on cent-level luck**: that line
+splits into two lines sharing the same `skuCode`/`unitCost`/
+`listUnitPrice` — `floor(newTotal / qty)` per unit for `qty − r` units,
+and that price plus one cent for the remaining `r` units, where
+`r = newTotal % qty` — so Σ line totals is still the line's exact
+discounted share, cent for cent (`applyDiscounts.ts`'s `AppliedLine`
+result, keyed back to its source line by `sourceIndex`). A serialized
+line is always qty 1, so it never splits. Every downstream reader of
+`salesOrders.lines` — `confirmOrder` (ledger rows, `bulkStock`
+decrement), `issueInvoice`, `processReturn`, the receipt, and the
+margin report — handles two lines sharing one `skuCode` the same way it
+already handles two *different* bulk lines of the same SKU on one
+order: `processReturn` pools them by key and consumes FIFO across the
+pool when a return is requested, and a stock-doc read/write (the one
+place two lines for the same SKU can collide inside a single Firestore
+transaction) is grouped and deduplicated by `skuCode` before any read,
+while the ledger still gets one row per original line.
 
 **Trust boundary:** the server always re-resolves each line's
 `listUnitPrice` itself before any override is applied; an override must

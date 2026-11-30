@@ -3,11 +3,12 @@ import { cents } from '../types'
 import {
   adjustmentsReport,
   agingBuckets,
+  bulkMarginBySku,
   buyerRevenue,
   donorRoiByModel,
   hstRemittanceReport,
   marginBySku,
-  netCostSharesByItem,
+  netCostSharesByLine,
   salesSummaryByPaymentMethod,
   yieldRateByModel,
 } from './aggregations'
@@ -17,6 +18,8 @@ import type {
   DonorRoiInput,
   OrderCostForShare,
   PurchaseHstInput,
+  ReturnForBulkMargin,
+  SalesOrderForBulkMargin,
   SalesOrderForCostShare,
   SalesOrderForRemittance,
   SalesOrderForRevenue,
@@ -145,6 +148,7 @@ describe('marginBySku', () => {
     expect(rows).toEqual([
       {
         skuCode: 'MS-SCRN-IP14P-A-PULL',
+        kind: 'part',
         soldCount: 1,
         inStockCount: 0,
         returnedCount: 0,
@@ -166,6 +170,7 @@ describe('marginBySku', () => {
     expect(rows).toEqual([
       {
         skuCode: 'MS-SCRN-IP14P-A-PULL',
+        kind: 'part',
         soldCount: 0,
         inStockCount: 2,
         returnedCount: 0,
@@ -266,10 +271,18 @@ describe('marginBySku', () => {
   })
 })
 
-describe('netCostSharesByItem', () => {
+describe('netCostSharesByLine', () => {
+  const line = (overrides: Partial<SalesOrderForCostShare['lines'][number]> = {}) => ({
+    itemId: 'item1',
+    skuCode: 'MS-SCRN-IP14P-A-PULL',
+    unitPrice: cents(20000),
+    unitCost: cents(0),
+    qty: 1,
+    ...overrides,
+  })
   const order = (overrides: Partial<SalesOrderForCostShare> = {}): SalesOrderForCostShare => ({
     orderId: 'order1',
-    lines: [{ itemId: 'item1', unitPrice: cents(20000), qty: 1 }],
+    lines: [line()],
     ...overrides,
   })
   const cost = (overrides: Partial<OrderCostForShare> = {}): OrderCostForShare => ({
@@ -279,24 +292,24 @@ describe('netCostSharesByItem', () => {
   })
 
   it('gives a single-line order the whole cost', () => {
-    const shares = netCostSharesByItem([order()], [cost()])
+    const shares = netCostSharesByLine([order()], [cost()])
     expect(shares.get('item1')).toBe(3700)
   })
 
   it('splits a two-line order proportional to sale price: $30 over $200/$100 -> $20/$10', () => {
     const twoLineOrder = order({
       lines: [
-        { itemId: 'itemA', unitPrice: cents(20000), qty: 1 },
-        { itemId: 'itemB', unitPrice: cents(10000), qty: 1 },
+        line({ itemId: 'itemA', unitPrice: cents(20000) }),
+        line({ itemId: 'itemB', unitPrice: cents(10000) }),
       ],
     })
-    const shares = netCostSharesByItem([twoLineOrder], [cost({ amountCAD: cents(3000) })])
+    const shares = netCostSharesByLine([twoLineOrder], [cost({ amountCAD: cents(3000) })])
     expect(shares.get('itemA')).toBe(2000)
     expect(shares.get('itemB')).toBe(1000)
   })
 
   it('sums correction entries (negative amountCAD) into one net total before splitting', () => {
-    const shares = netCostSharesByItem(
+    const shares = netCostSharesByLine(
       [order()],
       [cost({ amountCAD: cents(5000) }), cost({ amountCAD: cents(-1300) })],
     )
@@ -306,48 +319,205 @@ describe('netCostSharesByItem', () => {
   it('rounds a $10.00 cost over 3 equal lines to 3.34/3.33/3.33, summing exactly', () => {
     const threeLineOrder = order({
       lines: [
-        { itemId: 'item1', unitPrice: cents(100), qty: 1 },
-        { itemId: 'item2', unitPrice: cents(100), qty: 1 },
-        { itemId: 'item3', unitPrice: cents(100), qty: 1 },
+        line({ itemId: 'item1', unitPrice: cents(100) }),
+        line({ itemId: 'item2', unitPrice: cents(100) }),
+        line({ itemId: 'item3', unitPrice: cents(100) }),
       ],
     })
-    const shares = netCostSharesByItem([threeLineOrder], [cost({ amountCAD: cents(1000) })])
+    const shares = netCostSharesByLine([threeLineOrder], [cost({ amountCAD: cents(1000) })])
     const values = [shares.get('item1'), shares.get('item2'), shares.get('item3')]
     expect(values.sort((a, b) => (b ?? 0) - (a ?? 0))).toEqual([334, 333, 333])
     expect((values[0] ?? 0) + (values[1] ?? 0) + (values[2] ?? 0)).toBe(1000)
   })
 
   it('leaves an order with zero costs out of the result entirely', () => {
-    const shares = netCostSharesByItem([order()], [])
+    const shares = netCostSharesByLine([order()], [])
     expect(shares.has('item1')).toBe(false)
   })
 
-  it('excludes bulk lines (no itemId) from both the weight and the split', () => {
+  it('includes bulk lines (no itemId) in both the weight and the split, keyed by orderId#lineIndex', () => {
+    // Mixed order: $300 screen + 3 x $10 cables, $33 total cost -> screen
+    // $30.00, the bulk line (one entry, qty 3) $3.00 (brief's worked example).
     const mixed = order({
       lines: [
-        { itemId: 'item1', unitPrice: cents(20000), qty: 1 },
-        { unitPrice: cents(1800), qty: 50 }, // bulk line, no itemId
+        line({ itemId: 'item1', unitPrice: cents(30000), qty: 1 }), // $300 screen
+        line({ itemId: undefined, skuCode: 'MS-ACC-CABL-NEXOM-USBC', unitPrice: cents(1000), qty: 3 }), // bulk, no itemId
       ],
     })
-    const shares = netCostSharesByItem([mixed], [cost()])
-    expect(shares.get('item1')).toBe(3700)
-    expect(shares.size).toBe(1)
+    const shares = netCostSharesByLine([mixed], [cost({ amountCAD: cents(3300) })])
+    expect(shares.get('item1')).toBe(3000)
+    expect(shares.get('order1#1')).toBe(300)
+    expect(shares.size).toBe(2)
+  })
+
+  it('splits an accessories-only order (every line bulk) across its bulk lines, none of it lost', () => {
+    const accessoriesOnly = order({
+      lines: [
+        line({ itemId: undefined, skuCode: 'MS-ACC-CABL-NEXOM-USBC', unitPrice: cents(1000), qty: 2 }),
+        line({ itemId: undefined, skuCode: 'MS-ACC-ADPT-NEXOM-20W', unitPrice: cents(2000), qty: 1 }),
+      ],
+    })
+    const shares = netCostSharesByLine([accessoriesOnly], [cost({ amountCAD: cents(2000) })])
+    // weights 2000/2000 -> even split, $10.00 each
+    expect(shares.get('order1#0')).toBe(1000)
+    expect(shares.get('order1#1')).toBe(1000)
+    expect((shares.get('order1#0') ?? 0) + (shares.get('order1#1') ?? 0)).toBe(2000)
+  })
+
+  it('counts a line split by a sale discount (same skuCode, two lines) once per line, never doubled', () => {
+    // applyDiscounts.ts/docs/SCHEMA.md §21: a bulk line that doesn't divide
+    // evenly becomes two order lines with the same skuCode. Each gets its
+    // own composite key (its own lineIndex), so neither is double-counted
+    // nor silently merged.
+    const split = order({
+      lines: [
+        line({ itemId: undefined, skuCode: 'MS-ACC-CABL-NEXOM-USBC', unitPrice: cents(833), qty: 2 }),
+        line({ itemId: undefined, skuCode: 'MS-ACC-CABL-NEXOM-USBC', unitPrice: cents(834), qty: 1 }),
+      ],
+    })
+    const shares = netCostSharesByLine([split], [cost({ amountCAD: cents(250) })])
+    expect(shares.has('order1#0')).toBe(true)
+    expect(shares.has('order1#1')).toBe(true)
+    expect((shares.get('order1#0') ?? 0) + (shares.get('order1#1') ?? 0)).toBe(250)
   })
 
   it('handles zero-priced lines without dividing by zero', () => {
     // All weights zero -> no basis to proportion against, so every share is
     // zero (same as proportionalSplit's own all-zero-weights behaviour),
     // not a throw or a NaN.
-    const zeroPriceOrder = order({ lines: [{ itemId: 'item1', unitPrice: cents(0), qty: 1 }] })
-    const shares = netCostSharesByItem([zeroPriceOrder], [cost()])
+    const zeroPriceOrder = order({ lines: [line({ unitPrice: cents(0) })] })
+    const shares = netCostSharesByLine([zeroPriceOrder], [cost()])
     expect(shares.get('item1')).toBe(0)
   })
 
   it("never lets a different order's costs bleed into this order's split", () => {
-    const otherOrder = order({ orderId: 'order2', lines: [{ itemId: 'item2', unitPrice: cents(5000), qty: 1 }] })
-    const shares = netCostSharesByItem([order(), otherOrder], [cost({ orderId: 'order2', amountCAD: cents(999) })])
+    const otherOrder = order({ orderId: 'order2', lines: [line({ itemId: 'item2', unitPrice: cents(5000) })] })
+    const shares = netCostSharesByLine([order(), otherOrder], [cost({ orderId: 'order2', amountCAD: cents(999) })])
     expect(shares.has('item1')).toBe(false)
     expect(shares.get('item2')).toBe(999)
+  })
+})
+
+describe('bulkMarginBySku', () => {
+  const CABL = 'MS-ACC-CABL-NEXOM-USBC'
+
+  const bulkLine = (overrides: Partial<SalesOrderForBulkMargin['lines'][number]> = {}) => ({
+    skuCode: CABL,
+    unitPrice: cents(1000),
+    unitCost: cents(400),
+    qty: 1,
+    ...overrides,
+  })
+  const bulkOrder = (overrides: Partial<SalesOrderForBulkMargin> = {}): SalesOrderForBulkMargin => ({
+    orderId: 'order1',
+    status: 'confirmed',
+    lines: [bulkLine()],
+    ...overrides,
+  })
+
+  it('gives a bulk SKU a margin row from confirmed order lines, gross revenue/cost by qty', () => {
+    const rows = bulkMarginBySku([bulkOrder({ lines: [bulkLine({ qty: 3 })] })], [], [])
+    expect(rows).toEqual([
+      {
+        skuCode: CABL,
+        kind: 'part',
+        soldCount: 3,
+        inStockCount: 0,
+        returnedCount: 0,
+        totalRevenue: 3000,
+        totalCost: 1200,
+        totalMargin: 1800,
+        totalNetMargin: null,
+        avgMargin: 600,
+        marginPct: 1800 / 3000,
+      },
+    ])
+  })
+
+  it("looks up a bulk SKU's own kind, defaulting to 'part' when missing", () => {
+    const rows = bulkMarginBySku([bulkOrder()], [], [{ skuCode: CABL, kind: 'accessory' }])
+    expect(rows[0].kind).toBe('accessory')
+
+    const defaulted = bulkMarginBySku([bulkOrder()], [], [])
+    expect(defaulted[0].kind).toBe('part')
+  })
+
+  it('ignores a quoted or cancelled order — never realized, so never counted', () => {
+    const rows = bulkMarginBySku(
+      [bulkOrder({ status: 'quoted' }), bulkOrder({ orderId: 'order2', status: 'cancelled' })],
+      [],
+      [],
+    )
+    expect(rows).toEqual([])
+  })
+
+  it('ignores a serialized line (has itemId) — marginBySku already covers it', () => {
+    const rows = bulkMarginBySku(
+      [bulkOrder({ lines: [bulkLine({ itemId: 'item1' })] })],
+      [],
+      [],
+    )
+    expect(rows).toEqual([])
+  })
+
+  it('sells the same SKU on two orders at different prices and pools them into one row', () => {
+    const rows = bulkMarginBySku(
+      [
+        bulkOrder({ orderId: 'order1', lines: [bulkLine({ unitPrice: cents(1000), unitCost: cents(400) })] }),
+        bulkOrder({ orderId: 'order2', lines: [bulkLine({ unitPrice: cents(1200), unitCost: cents(400) })] }),
+      ],
+      [],
+      [],
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0].soldCount).toBe(2)
+    expect(rows[0].totalRevenue).toBe(2200)
+    expect(rows[0].totalCost).toBe(800)
+  })
+
+  it('a RESTOCK return fully voids that qty — no revenue, no cost, as if never sold', () => {
+    const ret: ReturnForBulkMargin = {
+      lines: [{ skuCode: CABL, qty: 1, disposition: 'restock', unitPrice: cents(1000), unitCost: cents(400) }],
+    }
+    const rows = bulkMarginBySku([bulkOrder({ lines: [bulkLine({ qty: 3 })] })], [ret], [])
+    expect(rows[0]).toMatchObject({ soldCount: 2, totalRevenue: 2000, totalCost: 800, returnedCount: 0 })
+  })
+
+  it('a WRITE-OFF return zeroes only the revenue — cost stays, a permanent loss', () => {
+    const ret: ReturnForBulkMargin = {
+      lines: [{ skuCode: CABL, qty: 1, disposition: 'writeOff', unitPrice: cents(1000), unitCost: cents(400) }],
+    }
+    const rows = bulkMarginBySku([bulkOrder({ lines: [bulkLine({ qty: 3 })] })], [ret], [])
+    expect(rows[0]).toMatchObject({ soldCount: 2, totalRevenue: 2000, totalCost: 1200, returnedCount: 1 })
+  })
+
+  it('ignores a serialized return line (has itemId)', () => {
+    const ret: ReturnForBulkMargin = {
+      lines: [{ skuCode: CABL, itemId: 'item1', qty: 1, disposition: 'restock', unitPrice: cents(1000), unitCost: cents(400) }],
+    }
+    const rows = bulkMarginBySku([bulkOrder({ lines: [bulkLine({ qty: 3 })] })], [ret], [])
+    expect(rows[0]).toMatchObject({ soldCount: 3, totalRevenue: 3000 })
+  })
+
+  it('subtracts the full net cost share for the net margin, whether or not the line was later returned', () => {
+    const shares = new Map([['order1#0', cents(300)]])
+    const rows = bulkMarginBySku([bulkOrder({ lines: [bulkLine({ qty: 3 })] })], [], [], shares)
+    expect(rows[0].totalMargin).toBe(1800)
+    expect(rows[0].totalNetMargin).toBe(1800 - 300)
+  })
+
+  it('counts a line split by a sale discount (same skuCode, two order lines) once per line, never doubled', () => {
+    const rows = bulkMarginBySku(
+      [
+        bulkOrder({
+          lines: [bulkLine({ unitPrice: cents(833), qty: 2 }), bulkLine({ unitPrice: cents(834), qty: 1 })],
+        }),
+      ],
+      [],
+      [],
+    )
+    expect(rows[0].soldCount).toBe(3)
+    expect(rows[0].totalRevenue).toBe(833 * 2 + 834)
   })
 })
 
