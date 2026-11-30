@@ -338,6 +338,32 @@ export interface OrderCost {
   addedAt: Timestamp
 }
 
+export interface ReturnLine {
+  skuCode: string
+  /** Set for a serialized line (qty is always 1); omitted for a bulk line. */
+  itemId?: string
+  qty: number
+  reason: ReturnReason
+  disposition: ReturnDisposition
+  unitPrice: Cents
+  unitCost: Cents
+  unitPriceOriginal?: ForeignCents
+}
+
+/** `returns/{returnId}` — auto-id, since one order can have several separate return events over time. Mirrors functions/src/lib/types.ts's Return. */
+export interface Return {
+  returnId: string
+  orderId: string
+  lines: ReturnLine[]
+  subtotal: Cents
+  taxRateBps: number
+  tax: Cents
+  total: Cents
+  createdAt: Timestamp
+  currency: PurchaseCurrency
+  fxRate: number | null
+}
+
 export interface TeardownAllocation {
   skuCode: string
   expectedResale: Cents

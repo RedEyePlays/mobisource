@@ -1,4 +1,4 @@
-import type { Cents, DonorStatus, Payment, PaymentMethod, SalesOrderStatus, StockItemStatus } from '../types'
+import type { Cents, DonorStatus, Payment, PaymentMethod, SalesOrderStatus, SkuKind, StockItemStatus } from '../types'
 import { cents } from '../types'
 import { orderPayments } from '../pos/orderPayments'
 
@@ -144,6 +144,8 @@ export interface StockItemForMargin {
 
 export interface SkuMarginRow {
   skuCode: string
+  /** 'part' for every serialized row (marginBySku); a bulk row's own sku.kind, defaulting to 'part' when missing — same "missing kind reads as part" convention as everywhere else (docs/SCHEMA.md §1). */
+  kind: SkuKind
   soldCount: number
   inStockCount: number
   /** Sold, then returned and written off — never restocked, never recovered. */
@@ -151,7 +153,7 @@ export interface SkuMarginRow {
   totalRevenue: Cents
   totalCost: Cents
   totalMargin: Cents
-  /** totalMargin minus each sold item's share of its order's sale costs (docs/SCHEMA.md §20) — see netCostSharesByItem. Null when no cost-share data was supplied, so a caller that hasn't wired up order costs yet renders unchanged rather than showing a misleading $0 everywhere. */
+  /** totalMargin minus each sold item's/bulk line's share of its order's sale costs (docs/SCHEMA.md §20) — see netCostSharesByLine. Null when no cost-share data was supplied, so a caller that hasn't wired up order costs yet renders unchanged rather than showing a misleading $0 everywhere. */
   totalNetMargin: Cents | null
   avgMargin: Cents | null
   marginPct: number | null
@@ -184,6 +186,7 @@ export function marginBySku(
 
     return {
       skuCode,
+      kind: 'part',
       soldCount: sold.length,
       inStockCount,
       returnedCount: writtenOffReturns.length,
@@ -200,24 +203,30 @@ export function marginBySku(
 }
 
 // ---------------------------------------------------------------------------
-// Net cost shares — docs/SCHEMA.md §20. Each sold (serialized) item's share
-// of its own order's sale costs (salesOrders/{orderId}/costs — shipping,
-// courier, payment fees), split proportionally to that item's sale price
-// relative to the order's other serialized lines, shares always summing to
-// exactly that order's total cost. Never stored (CLAUDE.md rule 4) —
-// recomputed by marginBySku's caller every time the report runs, so a cost
+// Net cost shares — docs/SCHEMA.md §20. Every order line's share of its own
+// order's sale costs (salesOrders/{orderId}/costs — shipping, courier,
+// payment fees), split proportionally to that line's own total
+// (unitPrice × qty) relative to every other line on the order — serialized
+// *and* bulk alike, so an order's costs never land only on whichever line
+// happens to have an itemId. Shares always sum to exactly that order's
+// total cost. Never stored (CLAUDE.md rule 4) — recomputed by marginBySku's
+// (and bulkMarginBySku's) caller every time the report runs, so a cost
 // entry added after the fact is picked up automatically next render.
 //
-// Bulk lines (no itemId) take no share and aren't counted toward the split
-// weight — net margin here is scoped to serialized items only, matching
-// every worked example in the brief (a torn-down phone's individually sold
-// parts), not the separate bulk/local-vs-export reports explicitly out of
-// scope for this change.
+// A serialized line's share is keyed by its itemId, as before. A bulk line
+// has no itemId — and, since a sale-discount split (applyDiscounts.ts,
+// docs/SCHEMA.md §21) can give one order two lines with the *same*
+// skuCode, skuCode alone isn't a unique key either. Keyed instead by
+// `${orderId}#${lineIndex}`, the index taken over the order's full `lines`
+// array (serialized and bulk mixed, in their original order) so the same
+// indexing is used both here and wherever a share is later looked up.
 // ---------------------------------------------------------------------------
 
 export interface OrderLineForCostShare {
   itemId?: string
+  skuCode: string
   unitPrice: Cents
+  unitCost: Cents
   qty: number
 }
 
@@ -235,7 +244,7 @@ export interface OrderCostForShare {
 // functions/src/lib/proportionalSplit.ts — duplicated rather than shared,
 // since the frontend bundle and the functions codebase are deployed
 // independently (see types.ts's Cents duplication note).
-function splitProportionally(totalCents: number, weights: number[]): number[] {
+export function splitProportionally(totalCents: number, weights: number[]): number[] {
   const totalWeight = weights.reduce((sum, w) => sum + w, 0)
   if (totalWeight === 0) {
     return weights.map(() => 0)
@@ -254,7 +263,7 @@ function splitProportionally(totalCents: number, weights: number[]): number[] {
   return shares
 }
 
-export function netCostSharesByItem(
+export function netCostSharesByLine(
   orders: SalesOrderForCostShare[],
   costs: OrderCostForShare[],
 ): Map<string, Cents> {
@@ -267,18 +276,148 @@ export function netCostSharesByItem(
   for (const order of orders) {
     const totalCost = totalCostByOrder.get(order.orderId)
     if (!totalCost) continue // no costs recorded for this order — nothing to split
+    if (order.lines.length === 0) continue
 
-    const itemLines = order.lines.filter((line) => line.itemId != null)
-    if (itemLines.length === 0) continue
-
-    const weights = itemLines.map((line) => line.unitPrice * line.qty)
+    const weights = order.lines.map((line) => line.unitPrice * line.qty)
     const splitShares = splitProportionally(totalCost, weights)
-    itemLines.forEach((line, i) => {
-      shares.set(line.itemId as string, cents(splitShares[i]))
+    order.lines.forEach((line, i) => {
+      const key = line.itemId ?? `${order.orderId}#${i}`
+      shares.set(key, cents(splitShares[i]))
     })
   }
 
   return shares
+}
+
+// ---------------------------------------------------------------------------
+// Bulk margin — docs/SCHEMA.md §4/§20. marginBySku reads stockItems, which
+// only exist for serialized parts; a bulk SKU (every accessory, aftermarket
+// parts sold by qty) has no equivalent per-unit record, so it needs its own
+// pass over confirmed orders' bulk lines directly, with returns applied
+// explicitly (there's no per-unit `status` field to fold them into).
+//
+// Returns are handled exactly like marginBySku handles them for a
+// serialized item: a RESTOCK return fully voids that qty — no revenue, no
+// cost, as if it had never sold. A WRITE-OFF return zeroes only the
+// revenue; the cost stays, a permanent loss. Only realized orders
+// (confirmed/shipped/paid — a quote never happened, a cancelled order never
+// did either) count toward either revenue or cost.
+//
+// The net cost share subtracted is each bulk line's *full* share from
+// netCostSharesByLine, not reduced for a later return — the order's
+// shipping/courier/payment fees were genuinely spent at the time of sale
+// regardless of what happened to the goods afterward, the same way a
+// serialized item's allocatedCost is never un-spent by a return.
+// ---------------------------------------------------------------------------
+
+export interface SalesOrderForBulkMargin {
+  orderId: string
+  status: SalesOrderStatus
+  lines: OrderLineForCostShare[]
+}
+
+export interface ReturnLineForBulkMargin {
+  skuCode: string
+  itemId?: string
+  qty: number
+  disposition: 'restock' | 'writeOff'
+  unitPrice: Cents
+  unitCost: Cents
+}
+
+export interface ReturnForBulkMargin {
+  lines: ReturnLineForBulkMargin[]
+}
+
+export interface SkuKindInput {
+  skuCode: string
+  kind?: SkuKind
+}
+
+export function bulkMarginBySku(
+  orders: SalesOrderForBulkMargin[],
+  returns: ReturnForBulkMargin[],
+  skus: SkuKindInput[],
+  netCostShareByLine?: Map<string, Cents>,
+): SkuMarginRow[] {
+  const kindBySku = new Map(skus.map((sku) => [sku.skuCode, sku.kind ?? 'part']))
+
+  interface Gross {
+    qty: number
+    revenue: number
+    cost: number
+    netShare: number
+  }
+  const grossBySku = new Map<string, Gross>()
+  function gross(skuCode: string): Gross {
+    const existing = grossBySku.get(skuCode)
+    if (existing) return existing
+    const fresh: Gross = { qty: 0, revenue: 0, cost: 0, netShare: 0 }
+    grossBySku.set(skuCode, fresh)
+    return fresh
+  }
+
+  for (const order of orders) {
+    if (!(REALIZED_ORDER_STATUSES as readonly string[]).includes(order.status)) continue
+    order.lines.forEach((line, i) => {
+      if (line.itemId != null) return // serialized — marginBySku's territory
+      const g = gross(line.skuCode)
+      g.qty += line.qty
+      g.revenue += line.unitPrice * line.qty
+      g.cost += line.unitCost * line.qty
+      if (netCostShareByLine) {
+        g.netShare += netCostShareByLine.get(`${order.orderId}#${i}`) ?? 0
+      }
+    })
+  }
+
+  interface ReturnTotals {
+    qty: number
+    revenue: number
+    cost: number
+  }
+  const restockedBySku = new Map<string, ReturnTotals>()
+  const writtenOffBySku = new Map<string, ReturnTotals>()
+  function bump(map: Map<string, ReturnTotals>, skuCode: string, line: ReturnLineForBulkMargin) {
+    const existing = map.get(skuCode) ?? { qty: 0, revenue: 0, cost: 0 }
+    existing.qty += line.qty
+    existing.revenue += line.unitPrice * line.qty
+    existing.cost += line.unitCost * line.qty
+    map.set(skuCode, existing)
+  }
+  for (const ret of returns) {
+    for (const line of ret.lines) {
+      if (line.itemId != null) continue // serialized return — not this function's concern
+      bump(line.disposition === 'restock' ? restockedBySku : writtenOffBySku, line.skuCode, line)
+    }
+  }
+
+  const rows: SkuMarginRow[] = Array.from(grossBySku.entries()).map(([skuCode, g]) => {
+    const restocked = restockedBySku.get(skuCode) ?? { qty: 0, revenue: 0, cost: 0 }
+    const writtenOff = writtenOffBySku.get(skuCode) ?? { qty: 0, revenue: 0, cost: 0 }
+
+    const soldQty = g.qty - restocked.qty - writtenOff.qty
+    const totalRevenue = cents(g.revenue - restocked.revenue - writtenOff.revenue)
+    const totalCost = cents(g.cost - restocked.cost) // written-off cost stays — a permanent loss
+    const totalMargin = cents(totalRevenue - totalCost)
+    const totalNetMargin = netCostShareByLine ? cents(totalMargin - g.netShare) : null
+
+    return {
+      skuCode,
+      kind: kindBySku.get(skuCode) ?? 'part',
+      soldCount: soldQty,
+      inStockCount: 0,
+      returnedCount: writtenOff.qty,
+      totalRevenue,
+      totalCost,
+      totalMargin,
+      totalNetMargin,
+      avgMargin: soldQty > 0 ? cents(totalMargin / soldQty) : null,
+      marginPct: totalRevenue > 0 ? totalMargin / totalRevenue : null,
+    }
+  })
+
+  return rows.sort((a, b) => b.totalMargin - a.totalMargin)
 }
 
 // ---------------------------------------------------------------------------
@@ -537,7 +676,7 @@ export function salesSummaryByPaymentMethod(
     // method it actually paid with. subtotal/tax have no natural per-
     // payment split of their own, so they're prorated across this order's
     // own payments by amount (splitProportionally, same shape as
-    // netCostSharesByItem above) — each order's own shares always sum back
+    // netCostSharesByLine above) — each order's own shares always sum back
     // to exactly its own subtotal/tax, so nothing drifts in aggregate.
     const payments = orderPayments({ payments: order.payments, paymentMethod: order.paymentMethod, total: order.total })
     if (payments.length === 0) {
