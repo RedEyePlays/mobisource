@@ -35,6 +35,12 @@ export interface DonorIntakeInput {
  * input. Only checks supplierId's shape — whether it actually names an
  * existing, active supplier needs a Firestore read, done by the caller
  * inside its own transaction (same pattern as a SKU existence check).
+ *
+ * supplierId is optional here — single intake covers walk-ins and
+ * trade-ins from the public, who have no supplier. Missing or '' means
+ * walk-in/unknown; anything else must be a string (a number or other
+ * shape is still rejected, since that can only be a caller bug, never a
+ * legitimate "no supplier").
  */
 export function validateDonorIntake(data: DonorIntakeInput): void {
   if (!Number.isInteger(data.purchaseCost) || (data.purchaseCost as number) < 0) {
@@ -46,8 +52,8 @@ export function validateDonorIntake(data: DonorIntakeInput): void {
   if (!isDonorSource(data.source)) {
     throw new Error(`source must be one of ${SOURCES.join(', ')}.`)
   }
-  if (typeof data.supplierId !== 'string' || !data.supplierId) {
-    throw new Error('supplierId is required.')
+  if (data.supplierId != null && typeof data.supplierId !== 'string') {
+    throw new Error('supplierId must be a string.')
   }
   if (!isPurchaseCurrency(data.purchaseCurrency)) {
     throw new Error(`purchaseCurrency must be one of ${CURRENCIES.join(', ')}.`)

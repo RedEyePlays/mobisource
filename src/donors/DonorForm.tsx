@@ -169,10 +169,8 @@ export default function DonorForm({ onDone }: { onDone: () => void }) {
 
         <label className="field">
           Supplier
-          <select {...field('supplierId')} className="select" required>
-            <option value="" disabled>
-              Select a supplier
-            </option>
+          <select {...field('supplierId')} className="select">
+            <option value="">Walk-in / unknown</option>
             {suppliers.map((s) => (
               <option key={s.supplierId} value={s.supplierId}>
                 {s.name}
