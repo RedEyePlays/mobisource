@@ -1,5 +1,6 @@
 import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
+import { orderPayments } from './orderPayments.js'
 import { cents } from './types.js'
 import type { DailyClose, SalesOrder } from './types.js'
 
@@ -27,10 +28,11 @@ export interface CloseDayResult {
 
 /**
  * Closes out one counter day: sums that day's realized cash/card/eTransfer
- * sales (by paymentMethod on every order with a confirmedAt in the window
- * — every such order is realized for good, since confirmOrder sets it once
- * and neither a return nor anything else ever moves an order back off a
- * realized status) and records the counted-cash variance.
+ * sales (by payment — see orderPayments(), docs/SCHEMA.md §21 — on every
+ * order with a confirmedAt in the window; every such order is realized for
+ * good, since confirmOrder sets it once and neither a return nor anything
+ * else ever moves an order back off a realized status) and records the
+ * counted-cash variance.
  *
  * Locked once closed: the doc ID is `date`, so a second close for the same
  * day is rejected rather than silently overwriting a past day's record.
@@ -82,14 +84,21 @@ export async function closeDay(db: Firestore, input: CloseDayInput): Promise<Clo
       db.collection('salesOrders').where('confirmedAt', '>=', from).where('confirmedAt', '<', to),
     )
 
+    // Sums each payment, not each order (docs/SCHEMA.md §21) — a $100 sale
+    // split $60 cash / $40 card must land $60 in the cash bucket and $40 in
+    // the card bucket, never the whole $100 in one. orderPayments() turns
+    // an old single-paymentMethod order into the same shape, so this loop
+    // never special-cases "old order" itself.
     let cashSalesTotal = 0
     let cardSalesTotal = 0
     let eTransferSalesTotal = 0
     for (const doc of ordersSnap.docs) {
       const order = doc.data() as SalesOrder
-      if (order.paymentMethod === 'cash') cashSalesTotal += order.total
-      else if (order.paymentMethod === 'card') cardSalesTotal += order.total
-      else if (order.paymentMethod === 'eTransfer') eTransferSalesTotal += order.total
+      for (const payment of orderPayments(order)) {
+        if (payment.method === 'cash') cashSalesTotal += payment.amount
+        else if (payment.method === 'card') cardSalesTotal += payment.amount
+        else if (payment.method === 'eTransfer') eTransferSalesTotal += payment.amount
+      }
     }
 
     const cashVariance = cents(countedCash - cashSalesTotal)

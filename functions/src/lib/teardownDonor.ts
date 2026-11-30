@@ -6,6 +6,8 @@ import type {
   Cents,
   Donor,
   DonorCondition,
+  Grade,
+  PartType,
   Sku,
   StockItem,
   StockMovement,
@@ -16,6 +18,22 @@ import type {
   TeardownProfileGrade,
   TeardownScrappedEntry,
 } from './types.js'
+
+/**
+ * A teardown only ever produces/consumes part SKUs — an accessory is a
+ * purchased consumable, never torn down, and has no expectedResale for
+ * allocation to read (docs/SCHEMA.md §1/§21). teardownProfiles.ts already
+ * rejects an accessory from expectedParts, so this only actually fires for
+ * a submitted "extra" skuCode the profile didn't expect — but it guards
+ * the expected-parts path too, both for defense in depth and so TypeScript
+ * can narrow partType/grade/expectedResale from optional to present below.
+ */
+function requirePartFields(sku: Sku, skuCode: string): { partType: PartType; grade: Grade; expectedResale: Cents } {
+  if ((sku.kind ?? 'part') !== 'part' || sku.partType == null || sku.grade == null || sku.expectedResale == null) {
+    throw new Error(`${skuCode} is an accessory SKU — it can't be submitted as teardown output.`)
+  }
+  return { partType: sku.partType, grade: sku.grade, expectedResale: sku.expectedResale }
+}
 
 const SELLABLE = 'sellable'
 const SCRAPPED = 'scrapped'
@@ -148,14 +166,15 @@ export async function teardownDonor(
         throw new Error(`SKU not found: ${skuCode}`)
       }
       const sku = snap.data() as Sku
+      const { partType, grade, expectedResale } = requirePartFields(sku, skuCode)
       const submittedPart = submitted.get(skuCode)
 
       if (!submittedPart) {
-        notHarvested.push({ partType: sku.partType, reason: '' })
+        notHarvested.push({ partType, reason: '' })
       } else if (submittedPart.outcome === SELLABLE) {
-        sellable.push({ skuCode, expectedResaleCents: sku.expectedResale, grade: sku.grade })
+        sellable.push({ skuCode, expectedResaleCents: expectedResale, grade })
       } else {
-        scrapped.push({ skuCode, grade: sku.grade, partType: sku.partType, reason: submittedPart.reason ?? '' })
+        scrapped.push({ skuCode, grade, partType, reason: submittedPart.reason ?? '' })
       }
     })
 
@@ -176,11 +195,12 @@ export async function teardownDonor(
       if (!sku.active) {
         throw new Error(`${skuCode} is not an active SKU.`)
       }
+      const { partType, grade, expectedResale } = requirePartFields(sku, skuCode)
       const submittedPart = submitted.get(skuCode)!
       if (submittedPart.outcome === SELLABLE) {
-        sellable.push({ skuCode, expectedResaleCents: sku.expectedResale, grade: sku.grade })
+        sellable.push({ skuCode, expectedResaleCents: expectedResale, grade })
       } else {
-        scrapped.push({ skuCode, grade: sku.grade, partType: sku.partType, reason: submittedPart.reason ?? '' })
+        scrapped.push({ skuCode, grade, partType, reason: submittedPart.reason ?? '' })
       }
     })
 

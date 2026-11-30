@@ -3,7 +3,7 @@ import { initializeApp } from 'firebase-admin/app'
 initializeApp()
 
 export { intakeDonor } from './donors.js'
-export { createSku, updateSku, deactivateSku } from './skus.js'
+export { createSku, updateSku, deactivateSku, assignSkuNumbers } from './skus.js'
 export { performTeardown } from './teardown.js'
 export { createBuyer, updateBuyer } from './buyers.js'
 export { createOrder, confirmOrder, cancelOrder, addOrderCost } from './orders.js'

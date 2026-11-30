@@ -45,12 +45,18 @@ describe('harvestedLabelZpl', () => {
 
 describe('bulkLabelZpl', () => {
   it('encodes the skuCode in the QR field — same barcode for every unit', () => {
-    const zpl = bulkLabelZpl({ skuCode: 'MS-BATT-IP14P-N-AFT', model: 'IP14P', grade: 'N', partType: 'BATT' }, 5)
+    const zpl = bulkLabelZpl(
+      { skuCode: 'MS-BATT-IP14P-N-AFT', skuNumber: 10001, model: 'IP14P', grade: 'N', partType: 'BATT' },
+      5,
+    )
     expect(zpl).toContain('^FDQA,MS-BATT-IP14P-N-AFT^FS')
   })
 
   it('sets ^PQ to the requested copy count, for the printer to repeat the format', () => {
-    const zpl = bulkLabelZpl({ skuCode: 'MS-BATT-IP14P-N-AFT', model: 'IP14P', grade: 'N', partType: 'BATT' }, 25)
+    const zpl = bulkLabelZpl(
+      { skuCode: 'MS-BATT-IP14P-N-AFT', skuNumber: 10001, model: 'IP14P', grade: 'N', partType: 'BATT' },
+      25,
+    )
     expect(zpl).toContain('^PQ25')
     // exactly one ^XA...^XZ format is sent — the printer repeats it, the
     // service never concatenates N copies of the format itself
@@ -58,12 +64,30 @@ describe('bulkLabelZpl', () => {
   })
 
   it('rounds a non-integer copies down to a sane minimum of 1', () => {
-    const zpl = bulkLabelZpl({ skuCode: 'x', model: 'IP14P', grade: 'N', partType: 'BATT' }, 0)
+    const zpl = bulkLabelZpl({ skuCode: 'x', skuNumber: 10001, model: 'IP14P', grade: 'N', partType: 'BATT' }, 0)
     expect(zpl).toContain('^PQ1')
   })
 
-  it('includes partType and grade as human-readable text', () => {
-    const zpl = bulkLabelZpl({ skuCode: 'x', model: 'IP14P', grade: 'N', partType: 'BATT' })
+  it('includes partType and grade as human-readable text, for a part', () => {
+    const zpl = bulkLabelZpl({ skuCode: 'x', skuNumber: 10001, model: 'IP14P', grade: 'N', partType: 'BATT' })
     expect(zpl).toContain('^FDBATT - Grade N^FS')
+  })
+
+  it('prints the SKU number big, next to the QR', () => {
+    const zpl = bulkLabelZpl({ skuCode: 'x', skuNumber: 10042, model: 'IP14P', grade: 'N', partType: 'BATT' })
+    expect(zpl).toContain('^FD#10042^FS')
+  })
+
+  it('prints brand/displayName instead of model/partType-grade for an accessory (no model field)', () => {
+    const zpl = bulkLabelZpl({
+      skuCode: 'MS-ACC-CABL-NEXOM-USBC1M',
+      skuNumber: 10050,
+      brand: 'NEXOM',
+      displayName: 'USB-C cable, 1m',
+    })
+    expect(zpl).toContain('^FDNEXOM^FS')
+    expect(zpl).toContain('^FDUSB-C cable, 1m^FS')
+    expect(zpl).not.toContain('Grade')
+    expect(zpl).toContain('^FD#10050^FS')
   })
 })

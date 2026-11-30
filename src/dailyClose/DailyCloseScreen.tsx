@@ -3,6 +3,7 @@ import { collection, doc, getDoc, getDocs, query, Timestamp, where } from 'fireb
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
 import { todayWindow } from './dayWindow'
+import { orderPayments } from '../pos/orderPayments'
 import type { Cents, DailyClose, SalesOrder } from '../types'
 
 function formatCents(cents: Cents) {
@@ -57,9 +58,13 @@ export default function DailyCloseScreen() {
       let eTransfer = 0
       snap.docs.forEach((d) => {
         const order = d.data() as SalesOrder
-        if (order.paymentMethod === 'cash') cash += order.total
-        else if (order.paymentMethod === 'card') card += order.total
-        else if (order.paymentMethod === 'eTransfer') eTransfer += order.total
+        // Same payments fallback closeDay itself uses — a split sale's
+        // preview must match what the real close will record.
+        for (const payment of orderPayments(order)) {
+          if (payment.method === 'cash') cash += payment.amount
+          else if (payment.method === 'card') card += payment.amount
+          else if (payment.method === 'eTransfer') eTransfer += payment.amount
+        }
       })
       setPreview({ cash: cash as Cents, card: card as Cents, eTransfer: eTransfer as Cents })
       setLoadingPreview(false)

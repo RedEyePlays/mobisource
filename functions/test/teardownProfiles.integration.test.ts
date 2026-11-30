@@ -170,3 +170,36 @@ describe('deleteTeardownProfile', () => {
     await expect(deleteTeardownProfile(db, {})).rejects.toThrow(/profileId/)
   })
 })
+
+describe('accessory SKUs never enter a teardown profile', () => {
+  it('rejects an accessory skuCode in expectedParts', async () => {
+    await db.collection('skus').doc('MS-ACC-CABL-NEXOM-USBC1M').set({
+      skuCode: 'MS-ACC-CABL-NEXOM-USBC1M',
+      kind: 'accessory',
+      skuNumber: 10001,
+      brand: 'NEXOM',
+      displayName: 'USB-C cable, 1m',
+      category: 'CABL',
+      variant: 'USBC1M',
+      barcode: null,
+      trackingMode: 'bulk',
+      listPriceRetail: 1500,
+      listPriceTier1: 1400,
+      listPriceTier2: 1300,
+      listPriceTier3: 1200,
+      active: true,
+      quickAdd: false,
+    })
+    await seedSku('MS-SCRN-IP14P-A-PULL')
+
+    await expect(
+      createTeardownProfile(db, {
+        model: 'IP14P',
+        donorGrade: 'AB',
+        expectedParts: ['MS-SCRN-IP14P-A-PULL', 'MS-ACC-CABL-NEXOM-USBC1M'],
+      }),
+    ).rejects.toThrow(/Accessory SKU/)
+
+    expect((await db.collection('teardownProfiles').doc('IP14P-AB').get()).exists).toBe(false)
+  })
+})

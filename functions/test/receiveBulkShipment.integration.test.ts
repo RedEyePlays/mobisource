@@ -253,4 +253,48 @@ describe('receiveBulkShipment', () => {
       }),
     ).rejects.toThrow(/hstPaidCAD/)
   })
+
+  it('receives an accessory SKU exactly like an aftermarket part — bulkStock and the ledger update identically', async () => {
+    const CABLE = 'MS-ACC-CABL-NEXOM-USBC1M'
+    await db.collection('skus').doc(CABLE).set({
+      skuCode: CABLE,
+      kind: 'accessory',
+      skuNumber: 10001,
+      brand: 'NEXOM',
+      displayName: 'USB-C cable, 1m',
+      category: 'CABL',
+      variant: 'USBC1M',
+      barcode: null,
+      trackingMode: 'bulk',
+      listPriceRetail: 1500,
+      listPriceTier1: 1400,
+      listPriceTier2: 1300,
+      listPriceTier3: 1200,
+      active: true,
+      quickAdd: false,
+    })
+
+    const result = await receiveBulkShipment(db, {
+      supplier: 'NEXOM Direct',
+      invoiceRef: 'INV-2001',
+      fxRate: 1.35,
+      shipping: null,
+      lines: [{ supplierSku: 'NX-CABL-1', skuCode: CABLE, qty: 50, unitCostUSD: 300 }], // $3.00 USD/unit
+    })
+
+    const receipt = (await db.collection('bulkReceipts').doc(result.receiptId).get()).data()!
+    const line = receipt.lines.find((l: { skuCode: string }) => l.skuCode === CABLE)
+    expect(line.unitCostCAD).toBe(405) // 300 * 1.35
+    expect(line.landedCostCAD).toBe(405) // no shipping to allocate
+
+    const stock = (await db.collection('bulkStock').doc(CABLE).get()).data()!
+    expect(stock.qtyOnHand).toBe(50)
+    expect(stock.avgLandedCost).toBe(405)
+
+    const movements = (await db.collection('stockMovements').where('skuCode', '==', CABLE).get()).docs.map((d) =>
+      d.data(),
+    )
+    expect(movements).toHaveLength(1)
+    expect(movements[0]).toMatchObject({ type: 'receive', qty: 50, unitCost: 405 })
+  })
 })

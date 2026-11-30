@@ -2,12 +2,12 @@ import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
-import type { Grade, PartType, Sku, Source, TrackingMode } from '../types'
+import type { AccessoryCategory, Grade, PartType, Sku, SkuKind, Source, TrackingMode } from '../types'
 
-// Mirrors functions/src/lib/generateSkuCode.ts's enums (docs/SCHEMA.md §1).
-// Not imported directly — the frontend bundle and the functions codebase
-// are deployed independently, and this list is small enough to duplicate
-// rather than reach across that boundary.
+// Mirrors functions/src/lib/generateSkuCode.ts / generateAccessorySkuCode.ts's
+// enums (docs/SCHEMA.md §1). Not imported directly — the frontend bundle
+// and the functions codebase are deployed independently, and these lists
+// are small enough to duplicate rather than reach across that boundary.
 const PART_TYPES: readonly PartType[] = [
   'SCRN', 'LOGIC', 'HOUSASM', 'HOUS', 'BGLS', 'BATT', 'CAMR', 'CAMF',
   'CHRG', 'NFC', 'SPKR', 'EARP', 'PROX', 'FLSH', 'TAPT',
@@ -15,6 +15,7 @@ const PART_TYPES: readonly PartType[] = [
 const GRADES: readonly Grade[] = ['A', 'B', 'C', 'N']
 const SOURCES: readonly Source[] = ['PULL', 'AFT', 'OEM']
 const TRACKING_MODES: readonly TrackingMode[] = ['serialized', 'bulk']
+const ACCESSORY_CATEGORIES: readonly AccessoryCategory[] = ['CABL', 'ADPT', 'CASE', 'PROT', 'BATT', 'OTHR']
 
 function centsToDollarsString(cents: number | undefined) {
   return cents == null ? '' : (cents / 100).toFixed(2)
@@ -25,37 +26,57 @@ function dollarsStringToCents(value: string) {
 }
 
 interface SkuFormState {
+  kind: SkuKind
+  // part
   partType: PartType
   model: string
   grade: Grade
   source: Source
+  expectedResale: string
+  // accessory
+  category: AccessoryCategory
+  brand: string
+  variant: string
+  displayName: string
+  barcode: string
+  // shared
   trackingMode: TrackingMode
   listPriceRetail: string
   listPriceTier1: string
   listPriceTier2: string
   listPriceTier3: string
-  expectedResale: string
+  quickAdd: boolean
 }
 
 // sku: null for create, or an existing SKU doc's data for edit (identity
 // fields become read-only — see updateSku's immutable-fields rule).
 export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () => void }) {
   const isEdit = Boolean(sku)
+  const skuKind = sku?.kind ?? 'part'
 
   const [form, setForm] = useState<SkuFormState>({
+    kind: skuKind,
     partType: sku?.partType ?? PART_TYPES[0],
     model: sku?.model ?? '',
     grade: sku?.grade ?? GRADES[0],
     source: sku?.source ?? SOURCES[0],
-    trackingMode: sku?.trackingMode ?? TRACKING_MODES[0],
+    expectedResale: centsToDollarsString(sku?.expectedResale),
+    category: sku?.category ?? ACCESSORY_CATEGORIES[0],
+    brand: sku?.brand ?? '',
+    variant: sku?.variant ?? '',
+    displayName: sku?.displayName ?? '',
+    barcode: sku?.barcode ?? '',
+    trackingMode: sku?.trackingMode ?? (skuKind === 'accessory' ? 'bulk' : TRACKING_MODES[0]),
     listPriceRetail: centsToDollarsString(sku?.listPriceRetail),
     listPriceTier1: centsToDollarsString(sku?.listPriceTier1),
     listPriceTier2: centsToDollarsString(sku?.listPriceTier2),
     listPriceTier3: centsToDollarsString(sku?.listPriceTier3),
-    expectedResale: centsToDollarsString(sku?.expectedResale),
+    quickAdd: sku?.quickAdd ?? false,
   })
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  const isAccessory = form.kind === 'accessory'
 
   function field<K extends keyof SkuFormState>(name: K) {
     return {
@@ -63,6 +84,10 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
       onChange: (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
         setForm((f) => ({ ...f, [name]: e.target.value as SkuFormState[K] })),
     }
+  }
+
+  function setKind(kind: SkuKind) {
+    setForm((f) => ({ ...f, kind, trackingMode: kind === 'accessory' ? 'bulk' : f.trackingMode }))
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -75,21 +100,40 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
         listPriceTier1: dollarsStringToCents(form.listPriceTier1),
         listPriceTier2: dollarsStringToCents(form.listPriceTier2),
         listPriceTier3: dollarsStringToCents(form.listPriceTier3),
-        expectedResale: dollarsStringToCents(form.expectedResale),
       }
 
       if (isEdit && sku) {
         const updateSku = httpsCallable(functions, 'updateSku')
-        await updateSku({ skuCode: sku.skuCode, ...pricing })
+        const updates: Record<string, unknown> = { skuCode: sku.skuCode, ...pricing, quickAdd: form.quickAdd }
+        if (!isAccessory) {
+          updates.expectedResale = dollarsStringToCents(form.expectedResale)
+        } else {
+          updates.displayName = form.displayName
+          updates.barcode = form.barcode.trim() || null
+        }
+        await updateSku(updates)
       } else {
         const createSku = httpsCallable(functions, 'createSku')
         await createSku({
-          partType: form.partType,
-          model: form.model,
-          grade: form.grade,
-          source: form.source,
+          kind: form.kind,
           trackingMode: form.trackingMode,
+          quickAdd: form.quickAdd,
           ...pricing,
+          ...(isAccessory
+            ? {
+                category: form.category,
+                brand: form.brand,
+                variant: form.variant,
+                displayName: form.displayName,
+                barcode: form.barcode.trim() || null,
+              }
+            : {
+                partType: form.partType,
+                model: form.model,
+                grade: form.grade,
+                source: form.source,
+                expectedResale: dollarsStringToCents(form.expectedResale),
+              }),
         })
       }
       onDone()
@@ -103,66 +147,132 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
   return (
     <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
       <h2 className="page-title mb-4">{isEdit ? `Edit ${sku!.skuCode}` : 'New SKU'}</h2>
+      {isEdit && sku && (
+        <p className="text-muted mb-4 text-sm">
+          #{sku.skuNumber ?? '—'}
+        </p>
+      )}
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <label className="field">
-          Part type
-          <select {...field('partType')} disabled={isEdit} className="select">
-            {PART_TYPES.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
+          Kind
+          <select value={form.kind} onChange={(e) => setKind(e.target.value as SkuKind)} disabled={isEdit} className="select">
+            <option value="part">Part</option>
+            <option value="accessory">Accessory</option>
           </select>
         </label>
 
-        <label className="field">
-          Model
-          <input {...field('model')} disabled={isEdit} className="input" placeholder="IP14P" required />
-        </label>
+        {!isAccessory ? (
+          <>
+            <label className="field">
+              Part type
+              <select {...field('partType')} disabled={isEdit} className="select">
+                {PART_TYPES.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-        <label className="field">
-          Grade
-          <select {...field('grade')} disabled={isEdit} className="select">
-            {GRADES.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-          </select>
-        </label>
+            <label className="field">
+              Model
+              <input {...field('model')} disabled={isEdit} className="input" placeholder="IP14P" required />
+            </label>
 
-        <label className="field">
-          Source
-          <select {...field('source')} disabled={isEdit} className="select">
-            {SOURCES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </label>
+            <label className="field">
+              Grade
+              <select {...field('grade')} disabled={isEdit} className="select">
+                {GRADES.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-        <label className="field">
-          Tracking mode
-          <select {...field('trackingMode')} disabled={isEdit} className="select">
-            {TRACKING_MODES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </label>
+            <label className="field">
+              Source
+              <select {...field('source')} disabled={isEdit} className="select">
+                {SOURCES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field">
+              Expected resale
+              <input {...field('expectedResale')} type="number" step="0.01" min="0" className="input" required />
+            </label>
+          </>
+        ) : (
+          <>
+            <label className="field">
+              Category
+              <select {...field('category')} disabled={isEdit} className="select">
+                {ACCESSORY_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field">
+              Brand
+              <input
+                value={form.brand}
+                onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value.toUpperCase() }))}
+                disabled={isEdit}
+                className="input font-mono"
+                placeholder="NEXOM"
+                required
+              />
+            </label>
+
+            <label className="field">
+              Variant
+              <input
+                value={form.variant}
+                onChange={(e) => setForm((f) => ({ ...f, variant: e.target.value.toUpperCase() }))}
+                disabled={isEdit}
+                className="input font-mono"
+                placeholder="USBC1M"
+                required
+              />
+            </label>
+
+            <label className="field">
+              Display name
+              <input {...field('displayName')} className="input" placeholder="USB-C cable, 1m" required />
+            </label>
+
+            <label className="field">
+              Barcode (UPC/EAN, optional)
+              <input {...field('barcode')} className="input font-mono" placeholder="012345678905" />
+            </label>
+          </>
+        )}
+
+        {!isAccessory && (
+          <label className="field">
+            Tracking mode
+            <select {...field('trackingMode')} disabled={isEdit} className="select">
+              {TRACKING_MODES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {isEdit && (
           <p className="text-muted text-sm">
-            Part type, model, grade, source, and tracking mode are locked — create a new SKU to change them.
+            Identity fields are locked — create a new SKU to change them.
           </p>
         )}
-
-        <label className="field">
-          Expected resale
-          <input {...field('expectedResale')} type="number" step="0.01" min="0" className="input" required />
-        </label>
 
         <label className="field">
           Retail price
@@ -182,6 +292,16 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
         <label className="field">
           Tier 3 price (20+ units)
           <input {...field('listPriceTier3')} type="number" step="0.01" min="0" className="input" required />
+        </label>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={form.quickAdd}
+            onChange={(e) => setForm((f) => ({ ...f, quickAdd: e.target.checked }))}
+            className="checkbox"
+          />
+          Quick-add button on the Sell screen
         </label>
 
         {error && <p className="banner-danger">{error}</p>}

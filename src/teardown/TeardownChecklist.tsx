@@ -6,6 +6,7 @@ import { allocateDonorCost, mapDonorGradeToProfileGrade } from './allocation'
 import { printHarvestedLabel } from '../printing/printClient'
 import PartRow from './PartRow'
 import type { PartOutcome } from './PartRow'
+import { cents } from '../types'
 import type { Cents, Donor, Sku, StockItem, TeardownProfile } from '../types'
 
 function formatCents(cents: Cents) {
@@ -95,10 +96,14 @@ export default function TeardownChecklist({
   const addablePartsSkus = useMemo(() => {
     const q = addPartQuery.trim().toLowerCase()
     return skus.filter((s) => {
+      // An accessory is never torn down — it's a purchased consumable, not
+      // a donor part — so it can never be offered as an "extra" harvested
+      // part here, same rule teardownProfiles.ts enforces for expectedParts.
+      if ((s.kind ?? 'part') === 'accessory') return false
       if (s.model !== donor.model || !s.active) return false
       if (rowOrder.includes(s.skuCode)) return false
       if (!q) return true
-      return s.skuCode.toLowerCase().includes(q) || s.partType.toLowerCase().includes(q)
+      return s.skuCode.toLowerCase().includes(q) || (s.partType ?? '').toLowerCase().includes(q)
     })
   }, [skus, donor.model, rowOrder, addPartQuery])
 
@@ -137,7 +142,12 @@ export default function TeardownChecklist({
         donor.purchaseCost,
         harvestedSkuCodes.map((skuCode) => ({
           skuCode,
-          expectedResaleCents: skuByCode.get(skuCode)!.expectedResale,
+          // Every harvestable SKU here is a part (accessories are filtered
+          // out of both expectedParts and the "add extra part" picker), so
+          // expectedResale is always set in practice — the ?? 0 is just a
+          // defensive fallback for this preview; the server is the real
+          // authority and would reject a genuinely missing value outright.
+          expectedResaleCents: skuByCode.get(skuCode)!.expectedResale ?? cents(0),
         })),
       )
       return { allocations, error: '' }
@@ -250,7 +260,7 @@ export default function TeardownChecklist({
             <PartRow
               key={skuCode}
               skuCode={skuCode}
-              label={sku.partType}
+              label={sku.partType ?? skuCode}
               outcome={row.outcome}
               reason={row.reason}
               allocatedPreview={allocatedBySkuCode.get(skuCode) ?? null}

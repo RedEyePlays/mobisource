@@ -31,12 +31,21 @@ function parseHarvestedFields(fields: Record<string, unknown>): HarvestedLabelFi
 }
 
 function parseBulkFields(fields: Record<string, unknown>): BulkLabelFields {
-  const { skuCode, model, grade, partType } = fields
+  const { skuCode, skuNumber, model, grade, partType, brand, displayName } = fields
   if (!isNonEmptyString(skuCode)) throw new Error('fields.skuCode is required.')
-  if (!isNonEmptyString(model)) throw new Error('fields.model is required.')
-  if (!isNonEmptyString(grade)) throw new Error('fields.grade is required.')
-  if (!isNonEmptyString(partType)) throw new Error('fields.partType is required.')
-  return { skuCode, model, grade, partType }
+  if (typeof skuNumber !== 'number' || !Number.isInteger(skuNumber)) {
+    throw new Error('fields.skuNumber is required and must be an integer.')
+  }
+  const isPart = model != null
+  if (isPart) {
+    if (!isNonEmptyString(model)) throw new Error('fields.model is required.')
+    if (!isNonEmptyString(grade)) throw new Error('fields.grade is required.')
+    if (!isNonEmptyString(partType)) throw new Error('fields.partType is required.')
+    return { skuCode, skuNumber, model, grade, partType }
+  }
+  if (!isNonEmptyString(brand)) throw new Error('fields.brand is required for an accessory label.')
+  if (!isNonEmptyString(displayName)) throw new Error('fields.displayName is required for an accessory label.')
+  return { skuCode, skuNumber, brand, displayName }
 }
 
 interface PrintRequestBody {

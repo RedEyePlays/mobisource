@@ -4,12 +4,16 @@ import { resolveLinePrice } from './resolveLinePrice.js'
 import { calculateTax } from './calculateTax.js'
 import { currentTaxRateBps } from './taxRate.js'
 import { convertOrderLinesToCAD } from './convertOrderCurrency.js'
+import { applyDiscounts } from './applyDiscounts.js'
+import type { DiscountLine, LineOverrideInstruction, SaleDiscountInstruction } from './applyDiscounts.js'
 import { cents, foreignCents } from './types.js'
 import type {
   BulkStock,
   Buyer,
   ForeignCents,
+  OrderDiscounts,
   OrderLine,
+  OrderLineDiscount,
   PurchaseCurrency,
   SalesOrder,
   Sku,
@@ -35,6 +39,12 @@ export interface CreateOrderInput {
   fxRate?: unknown
   /** Required when currency is 'USD': one USD-cents price per entry in itemIds, same order, same length. An overseas deal is individually negotiated, not off the standard price list, so this replaces resolveLinePrice for USD lines. */
   unitPricesOriginal?: unknown
+  /** docs/SCHEMA.md §21 — per-line price overrides. Each entry identifies its line by itemId (serialized) or skuCode (bulk — bulkLines reject duplicate codes, so skuCode alone is unambiguous). Every entry needs a reason. */
+  lineOverrides?: unknown
+  /** docs/SCHEMA.md §21 — a whole-sale discount (amount or percent), spread across lines proportional to their own total. Needs a reason. */
+  saleDiscount?: unknown
+  /** The staff uid applying a discount — supplied by the onCall wrapper from the authenticated request, never trusted from the client directly. Required when lineOverrides or saleDiscount is given. */
+  appliedBy?: unknown
 }
 
 export interface CreateOrderResult {
@@ -44,6 +54,7 @@ export interface CreateOrderResult {
   taxRateBps: SalesOrder['taxRateBps']
   total: SalesOrder['total']
   lines: OrderLine[]
+  discounts: OrderDiscounts | null
   currency: PurchaseCurrency
   fxRate: number | null
   subtotalOriginal: ForeignCents | null
@@ -121,6 +132,62 @@ function parseUnitPricesOriginal(raw: unknown, itemIds: string[]): ForeignCents[
   })
 }
 
+interface ParsedLineOverrideRequest {
+  itemId?: string
+  skuCode?: string
+  unitPrice: number
+  reason: string
+}
+
+function parseLineOverrideRequests(raw: unknown): ParsedLineOverrideRequest[] {
+  if (raw == null) return []
+  if (!Array.isArray(raw)) {
+    throw new Error('lineOverrides must be an array.')
+  }
+  return raw.map((entry, i) => {
+    const { itemId, skuCode, unitPrice, reason } = (entry ?? {}) as Record<string, unknown>
+    if (itemId == null && (typeof skuCode !== 'string' || !skuCode)) {
+      throw new Error(`lineOverrides[${i}] must identify a line by itemId or skuCode.`)
+    }
+    if (itemId != null && typeof itemId !== 'string') {
+      throw new Error(`lineOverrides[${i}].itemId must be a string.`)
+    }
+    if (!Number.isInteger(unitPrice) || (unitPrice as number) < 0) {
+      throw new Error(`lineOverrides[${i}].unitPrice must be a non-negative integer (cents).`)
+    }
+    if (typeof reason !== 'string' || !reason.trim()) {
+      throw new Error(`lineOverrides[${i}] needs a reason.`)
+    }
+    return {
+      itemId: itemId as string | undefined,
+      skuCode: skuCode as string | undefined,
+      unitPrice: unitPrice as number,
+      reason: reason.trim(),
+    }
+  })
+}
+
+interface ParsedSaleDiscountRequest {
+  type: 'amount' | 'percent'
+  value: number
+  reason: string
+}
+
+function parseSaleDiscountRequest(raw: unknown): ParsedSaleDiscountRequest | null {
+  if (raw == null) return null
+  const { type, value, reason } = (raw ?? {}) as Record<string, unknown>
+  if (type !== 'amount' && type !== 'percent') {
+    throw new Error("saleDiscount.type must be 'amount' or 'percent'.")
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error('saleDiscount.value must be a number.')
+  }
+  if (typeof reason !== 'string' || !reason.trim()) {
+    throw new Error('saleDiscount needs a reason.')
+  }
+  return { type, value, reason: reason.trim() }
+}
+
 /**
  * Quotes an order: resolves pricing server-side (the client never supplies
  * or sees a price) and, for serialized lines, reserves each stockItem so a
@@ -137,7 +204,17 @@ function parseUnitPricesOriginal(raw: unknown, itemIds: string[]): ForeignCents[
  */
 export async function createOrder(
   db: Firestore,
-  { buyerId, itemIds, bulkLines, currency: rawCurrency, fxRate: rawFxRate, unitPricesOriginal: rawUnitPricesOriginal }: CreateOrderInput,
+  {
+    buyerId,
+    itemIds,
+    bulkLines,
+    currency: rawCurrency,
+    fxRate: rawFxRate,
+    unitPricesOriginal: rawUnitPricesOriginal,
+    lineOverrides: rawLineOverrides,
+    saleDiscount: rawSaleDiscount,
+    appliedBy,
+  }: CreateOrderInput,
 ): Promise<CreateOrderResult> {
   if (!buyerId) {
     throw new Error('buyerId is required.')
@@ -153,6 +230,11 @@ export async function createOrder(
     throw new Error('itemIds or bulkLines must include at least one line.')
   }
   const unitPricesOriginal = currency === 'USD' ? parseUnitPricesOriginal(rawUnitPricesOriginal, ids) : null
+  const lineOverrideRequests = parseLineOverrideRequests(rawLineOverrides)
+  const saleDiscountRequest = parseSaleDiscountRequest(rawSaleDiscount)
+  if ((lineOverrideRequests.length > 0 || saleDiscountRequest) && (typeof appliedBy !== 'string' || !appliedBy)) {
+    throw new Error('appliedBy is required when a discount is given.')
+  }
 
   const orderRef = db.collection('salesOrders').doc()
 
@@ -191,7 +273,8 @@ export async function createOrder(
           skuCode: item.skuCode,
           itemId: item.id,
           qty: 1,
-          // Placeholder — replaced below once converted; never read before then.
+          // Placeholders — replaced below once converted; never read before then.
+          listUnitPrice: cents(0),
           unitPrice: cents(0),
           unitCost: item.allocatedCost,
           unitPriceOriginal: unitPricesOriginal![i],
@@ -203,6 +286,7 @@ export async function createOrder(
         skuCode: item.skuCode,
         itemId: item.id,
         qty: 1,
+        listUnitPrice: unitPrice,
         unitPrice,
         unitCost: item.allocatedCost,
       }
@@ -219,6 +303,7 @@ export async function createOrder(
       })
       itemLines.forEach((line, i) => {
         line.unitPrice = conversion.lineAmountsCAD[i]
+        line.listUnitPrice = conversion.lineAmountsCAD[i]
       })
       subtotalOriginal = conversion.subtotalOriginal
     }
@@ -242,12 +327,74 @@ export async function createOrder(
       return {
         skuCode: line.skuCode,
         qty: line.qty,
+        listUnitPrice: unitPrice,
         unitPrice,
         unitCost: stock!.avgLandedCost,
       }
     })
 
     const lines = [...itemLines, ...bulkLinesOut]
+
+    // docs/SCHEMA.md §21 — discount instructions, never a client-supplied
+    // price: every line above was just resolved server-side (or converted
+    // from a frozen USD amount), and that's the only input a discount is
+    // ever applied on top of.
+    let orderDiscounts: OrderDiscounts | undefined
+    if (lineOverrideRequests.length > 0 || saleDiscountRequest) {
+      const overrideInstructions: LineOverrideInstruction[] = lineOverrideRequests.map((req) => {
+        const index = lines.findIndex((line) =>
+          req.itemId != null ? line.itemId === req.itemId : line.skuCode === req.skuCode,
+        )
+        if (index === -1) {
+          throw new Error(`lineOverrides: no matching line for ${req.itemId ?? req.skuCode}.`)
+        }
+        return { index, unitPrice: req.unitPrice }
+      })
+      const saleDiscountInstruction: SaleDiscountInstruction | null = saleDiscountRequest
+        ? { type: saleDiscountRequest.type, value: saleDiscountRequest.value }
+        : null
+
+      const discountLines: DiscountLine[] = lines.map((line) => ({
+        listUnitPrice: line.listUnitPrice,
+        unitCost: line.unitCost,
+        qty: line.qty,
+      }))
+      const result = applyDiscounts(discountLines, overrideInstructions, saleDiscountInstruction)
+
+      lines.forEach((line, i) => {
+        line.unitPrice = result.unitPrices[i]
+      })
+
+      // result.lineOverrides is produced by applying overrideInstructions in
+      // the same order it was given, which is the same order as
+      // lineOverrideRequests — so they zip by position, not by searching.
+      const lineOverrides: OrderLineDiscount[] = result.lineOverrides.map((applied, i) => {
+        const line = lines[applied.index]
+        return {
+          ...(line.itemId != null ? { itemId: line.itemId } : {}),
+          skuCode: line.skuCode,
+          listUnitPrice: applied.listUnitPrice,
+          overriddenUnitPrice: applied.overriddenUnitPrice,
+          reason: lineOverrideRequests[i].reason,
+          belowCost: applied.belowCost,
+          appliedBy: appliedBy as string,
+        }
+      })
+
+      orderDiscounts = {
+        lineOverrides,
+        sale: result.saleDiscount
+          ? {
+              type: result.saleDiscount.type,
+              value: result.saleDiscount.value,
+              amountCents: result.saleDiscount.amountCents,
+              reason: saleDiscountRequest!.reason,
+              appliedBy: appliedBy as string,
+            }
+          : null,
+      }
+    }
+
     const subtotal = cents(lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0))
 
     // A preview only — confirmOrder recomputes and freezes the real tax at
@@ -278,6 +425,8 @@ export async function createOrder(
       createdAt: FieldValue.serverTimestamp(),
       confirmedAt: null,
       paymentMethod: null,
+      payments: [],
+      ...(orderDiscounts ? { discounts: orderDiscounts } : {}),
       currency,
       fxRate,
       subtotalOriginal,
@@ -295,6 +444,7 @@ export async function createOrder(
       taxRateBps: appliedRateBps,
       total,
       lines,
+      discounts: orderDiscounts ?? null,
       currency,
       fxRate,
       subtotalOriginal,

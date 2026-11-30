@@ -18,11 +18,15 @@ export interface HarvestedLabelFields {
   model: string
 }
 
+/** docs/SCHEMA.md §1 — skuNumber is always printed, big, next to the QR. model/grade/partType (part) and brand/displayName (accessory) are mutually exclusive, mirroring print-service/src/zpl.ts's BulkLabelFields. */
 export interface BulkLabelFields {
   skuCode: string
-  model: string
-  grade: string
-  partType: string
+  skuNumber: number
+  model?: string
+  grade?: string
+  partType?: string
+  brand?: string
+  displayName?: string
 }
 
 interface PrintResponse {

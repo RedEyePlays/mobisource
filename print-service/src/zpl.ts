@@ -20,8 +20,9 @@ const LABEL_HEIGHT_DOTS = 1 * DOTS_PER_INCH // 203
 const MARGIN = 16
 const TEXT_COLUMN_WIDTH = 204 // leaves room for the QR column starting at x=236
 const QR_X = 236
-const QR_Y = 16
+const QR_Y = 48 // leaves room above the QR for the big SKU number
 const QR_MAGNIFICATION = 4 // module cell size factor for ^BQ, model 2
+const NUMBER_Y = 4 // big SKU number, directly above the QR
 
 export interface HarvestedLabelFields {
   itemId: string
@@ -30,11 +31,20 @@ export interface HarvestedLabelFields {
   model: string
 }
 
+/**
+ * docs/SCHEMA.md §1 — skuNumber is always present and always printed, big,
+ * next to the QR. The rest is kind-dependent: a part prints model/grade/
+ * partType; an accessory (no model/grade/partType) prints brand/
+ * displayName instead.
+ */
 export interface BulkLabelFields {
   skuCode: string
-  model: string
-  grade: string
-  partType: string
+  skuNumber: number
+  model?: string
+  grade?: string
+  partType?: string
+  brand?: string
+  displayName?: string
 }
 
 /**
@@ -80,17 +90,28 @@ export function harvestedLabelZpl(fields: HarvestedLabelFields, copies = 1): str
 }
 
 /**
- * Bulk part label: same barcode (QR encoding skuCode) on every unit of a
- * batch. Printed N times — once per unit received — via the `copies`
- * argument's ^PQ, not N separate ZPL formats.
+ * Bulk part/accessory label: same barcode (QR encoding skuCode) on every
+ * unit of a batch. Printed N times — once per unit received — via the
+ * `copies` argument's ^PQ, not N separate ZPL formats.
+ *
+ * The first text line is model (part) or brand + displayName (accessory)
+ * — whichever fields.model's presence tells us this label is for — and
+ * the second is "partType - Grade X" (part) or just displayName
+ * (accessory, when it didn't already fit on the first line). skuNumber
+ * is always printed, big, directly above the QR — docs/SCHEMA.md §1.
  */
 export function bulkLabelZpl(fields: BulkLabelFields, copies = 1): string {
-  const { skuCode, model, grade, partType } = fields
+  const { skuCode, skuNumber, model, grade, partType, brand, displayName } = fields
+  const isPart = model != null
+  const line1 = isPart ? model : (brand ?? '')
+  const line2 = isPart ? `${partType} - Grade ${grade}` : (displayName ?? '')
+
   return [
     ...labelHeader(),
-    `^FO${MARGIN},14^A0N,32,32^FD${zplSafe(model)}^FS`,
-    `^FO${MARGIN},52^A0N,20,20^FD${zplSafe(partType)} - Grade ${zplSafe(grade)}^FS`,
+    `^FO${MARGIN},14^A0N,32,32^FD${zplSafe(line1)}^FS`,
+    `^FO${MARGIN},52^A0N,20,20^FD${zplSafe(line2)}^FS`,
     `^FO${MARGIN},84^A0N,16,13^FB${TEXT_COLUMN_WIDTH},3,2,L,0^FD${zplSafe(skuCode)}^FS`,
+    `^FO${QR_X},${NUMBER_Y}^A0N,28,28^FD#${skuNumber}^FS`,
     qrField(skuCode),
     ...labelFooter(copies),
   ].join('\n')

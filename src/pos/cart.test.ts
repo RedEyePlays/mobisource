@@ -6,6 +6,8 @@ import type { Sku } from '../types'
 
 const SKU: Sku = {
   skuCode: 'MS-BATT-IP14P-N-AFT',
+  kind: 'part',
+  skuNumber: 10001,
   partType: 'BATT',
   model: 'IP14P',
   grade: 'N',
@@ -17,6 +19,7 @@ const SKU: Sku = {
   listPriceTier3: cents(1600),
   expectedResale: cents(1500),
   active: true,
+  quickAdd: false,
 }
 
 function itemLine(itemId: string): ItemCartLine {

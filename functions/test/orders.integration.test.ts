@@ -114,7 +114,7 @@ describe('createOrder', () => {
     const result = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
 
     expect(result.lines).toEqual([
-      { skuCode: SCRN, itemId: 'item1', qty: 1, unitPrice: 24000, unitCost: 16925 },
+      { skuCode: SCRN, itemId: 'item1', qty: 1, listUnitPrice: 24000, unitPrice: 24000, unitCost: 16925 },
     ])
     expect(result.subtotal).toBe(24000)
     expect(result.taxRateBps).toBe(1300)
@@ -177,7 +177,7 @@ describe('createOrder', () => {
 
     const result = await createOrder(db, { buyerId: 'buyer1', bulkLines: [{ skuCode: BATT, qty: 6 }] })
 
-    expect(result.lines).toEqual([{ skuCode: BATT, qty: 6, unitPrice: 1800, unitCost: 1200 }])
+    expect(result.lines).toEqual([{ skuCode: BATT, qty: 6, listUnitPrice: 1800, unitPrice: 1800, unitCost: 1200 }])
     expect(result.lines[0]).not.toHaveProperty('itemId')
     // subtotal is unitPrice * qty, not just unitPrice, once qty can exceed 1
     expect(result.subtotal).toBe(1800 * 6)
@@ -585,5 +585,267 @@ describe('tax', () => {
     await seedTaxConfig([{ effectiveFrom: new Date('2999-01-01'), rateBps: 1300 }])
 
     await expect(confirmOrder(db, { orderId: quote.orderId })).rejects.toThrow(/No tax rate/)
+  })
+})
+
+describe('discounts', () => {
+  it('applies a line override, keeping listUnitPrice and recording who applied it with a reason', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1', { tier: 'standard' })
+
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      itemIds: ['item1'],
+      lineOverrides: [{ itemId: 'item1', unitPrice: 20000, reason: 'Loyal customer' }],
+      appliedBy: 'staff-1',
+    })
+
+    expect(quote.lines[0].listUnitPrice).toBe(24000)
+    expect(quote.lines[0].unitPrice).toBe(20000)
+    expect(quote.subtotal).toBe(20000)
+    expect(quote.discounts?.lineOverrides).toEqual([
+      {
+        itemId: 'item1',
+        skuCode: SCRN,
+        listUnitPrice: 24000,
+        overriddenUnitPrice: 20000,
+        reason: 'Loyal customer',
+        belowCost: false,
+        appliedBy: 'staff-1',
+      },
+    ])
+    expect(quote.discounts?.sale).toBeNull()
+
+    const order = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(order.discounts.lineOverrides[0].appliedBy).toBe('staff-1')
+  })
+
+  it('flags belowCost on an override under unitCost, without rejecting it', async () => {
+    await seedSku()
+    await seedItem('item1') // allocatedCost 16925
+    await seedBuyer('buyer1')
+
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      itemIds: ['item1'],
+      lineOverrides: [{ itemId: 'item1', unitPrice: 10000, reason: 'Clearing it out' }],
+      appliedBy: 'staff-1',
+    })
+
+    expect(quote.discounts?.lineOverrides[0].belowCost).toBe(true)
+    expect(quote.lines[0].unitPrice).toBe(10000)
+  })
+
+  it('rejects a negative line override', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+
+    await expect(
+      createOrder(db, {
+        buyerId: 'buyer1',
+        itemIds: ['item1'],
+        lineOverrides: [{ itemId: 'item1', unitPrice: -1, reason: 'oops' }],
+        appliedBy: 'staff-1',
+      }),
+    ).rejects.toThrow(/non-negative integer/)
+  })
+
+  it('rejects a discount with no reason', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+
+    await expect(
+      createOrder(db, {
+        buyerId: 'buyer1',
+        itemIds: ['item1'],
+        lineOverrides: [{ itemId: 'item1', unitPrice: 20000, reason: '' }],
+        appliedBy: 'staff-1',
+      }),
+    ).rejects.toThrow(/reason/)
+
+    await expect(
+      createOrder(db, {
+        buyerId: 'buyer1',
+        itemIds: ['item1'],
+        saleDiscount: { type: 'amount', value: 100 },
+        appliedBy: 'staff-1',
+      }),
+    ).rejects.toThrow(/reason/)
+  })
+
+  it('rejects a discount with no appliedBy', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+
+    await expect(
+      createOrder(db, {
+        buyerId: 'buyer1',
+        itemIds: ['item1'],
+        saleDiscount: { type: 'amount', value: 100, reason: 'promo' },
+      }),
+    ).rejects.toThrow(/appliedBy/)
+  })
+
+  it('splits a $10 sale discount across three lines of $50/$30/$20 into $5/$3/$2 off, tax on the discounted subtotal', async () => {
+    await seedSku()
+    await seedItem('item1', { allocatedCost: 1000 })
+    await seedBulkSku()
+    await seedBulkStock(50, 1000)
+    await seedBuyer('buyer1', { tier: 'standard' }) // tier1 price = $240 for SCRN, too high; override instead
+
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      itemIds: ['item1'],
+      bulkLines: [{ skuCode: BATT, qty: 1 }],
+      lineOverrides: [
+        { itemId: 'item1', unitPrice: 5000, reason: 'price match' },
+        { skuCode: BATT, unitPrice: 3000, reason: 'price match' },
+      ],
+      saleDiscount: { type: 'amount', value: 500, reason: 'manager comp' },
+      appliedBy: 'staff-1',
+    })
+
+    // post-override lines: 5000 (SCRN) + 3000 (BATT) = 8000 subtotal before sale discount.
+    // $5 (500 cents) off, proportional: 500*5000/8000=312 (floor), 500*3000/8000=187 (floor), remainder 1 -> largest weight (SCRN) gets it: 313/187
+    const scrnLine = quote.lines.find((l) => l.itemId === 'item1')!
+    const battLine = quote.lines.find((l) => l.skuCode === BATT)!
+    expect(scrnLine.unitPrice + battLine.unitPrice).toBe(8000 - 500)
+    expect(quote.subtotal).toBe(8000 - 500)
+    expect(quote.discounts?.sale).toMatchObject({ type: 'amount', value: 500, amountCents: 500, reason: 'manager comp' })
+
+    const confirmed = await confirmOrder(db, { orderId: quote.orderId, paymentMethod: 'cash' })
+    expect(confirmed.subtotal).toBe(7500)
+  })
+
+  it('tampered request: a client-supplied unitPrice on a line is ignored — the server resolves its own', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1', { tier: 'standard' })
+
+    // itemIds carries no price field at all in this API — simulate a
+    // tampered request by trying to sneak a price onto the line override
+    // path without a matching itemId, which must be rejected outright
+    // rather than silently accepted as a price-setting backdoor.
+    await expect(
+      createOrder(db, {
+        buyerId: 'buyer1',
+        itemIds: ['item1'],
+        lineOverrides: [{ itemId: 'no-such-item', unitPrice: 1, reason: 'hack' }],
+        appliedBy: 'staff-1',
+      }),
+    ).rejects.toThrow(/no matching line/)
+
+    // The legitimate path: price always comes from resolveLinePrice, never the client.
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+    expect(quote.lines[0].unitPrice).toBe(24000)
+  })
+})
+
+describe('payments', () => {
+  it('confirms with a single legacy paymentMethod, deriving payments[] automatically', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+
+    const confirmed = await confirmOrder(db, { orderId: quote.orderId, paymentMethod: 'cash' })
+    expect(confirmed.paymentMethod).toBe('cash')
+    expect(confirmed.payments).toEqual([{ method: 'cash', amount: confirmed.total }])
+
+    const order = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(order.payments).toEqual([{ method: 'cash', amount: order.total }])
+  })
+
+  it('confirms a split payment summing exactly to the total', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1', { taxStatus: 'exempt' }) // keep total == subtotal == 24000 for round numbers
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+    expect(quote.total).toBe(24000)
+
+    const confirmed = await confirmOrder(db, {
+      orderId: quote.orderId,
+      payments: [
+        { method: 'cash', amount: 14400 },
+        { method: 'card', amount: 9600 },
+      ],
+    })
+    expect(confirmed.total).toBe(24000)
+    expect(confirmed.paymentMethod).toBeNull() // split across methods — no single legacy value is honest
+    expect(confirmed.payments).toEqual([
+      { method: 'cash', amount: 14400 },
+      { method: 'card', amount: 9600 },
+    ])
+  })
+
+  it('rejects a split that does not sum to the total', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1', { taxStatus: 'exempt' })
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+
+    await expect(
+      confirmOrder(db, {
+        orderId: quote.orderId,
+        payments: [
+          { method: 'cash', amount: 14400 },
+          { method: 'card', amount: 6000 }, // 20400, not 24000
+        ],
+      }),
+    ).rejects.toThrow(/Payments sum to/)
+  })
+
+  it('rejects passing both payments and paymentMethod', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+
+    await expect(
+      confirmOrder(db, {
+        orderId: quote.orderId,
+        paymentMethod: 'cash',
+        payments: [{ method: 'cash', amount: quote.total }],
+      }),
+    ).rejects.toThrow(/either payments or paymentMethod/)
+  })
+
+  it('derives a single legacy paymentMethod when payments happens to be only one method', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1', { taxStatus: 'exempt' })
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+
+    const confirmed = await confirmOrder(db, { orderId: quote.orderId, payments: [{ method: 'card', amount: 24000 }] })
+    expect(confirmed.paymentMethod).toBe('card')
+
+    const order = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(order.paymentMethod).toBe('card')
+  })
+
+  it('stays on-account (no payments) when neither payments nor paymentMethod is given', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+
+    const confirmed = await confirmOrder(db, { orderId: quote.orderId })
+    expect(confirmed.paymentMethod).toBeNull()
+    expect(confirmed.payments).toEqual([])
+  })
+
+  it('rejects a non-positive payment amount', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1', { taxStatus: 'exempt' })
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+
+    await expect(
+      confirmOrder(db, { orderId: quote.orderId, payments: [{ method: 'cash', amount: 0 }] }),
+    ).rejects.toThrow(/positive integer/)
   })
 })

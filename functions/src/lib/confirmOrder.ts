@@ -7,8 +7,10 @@ import { cents } from './types.js'
 import type {
   Buyer,
   BulkStock,
+  Cents,
   ForeignCents,
   OrderLine,
+  Payment,
   PaymentMethod,
   PurchaseCurrency,
   SalesOrder,
@@ -21,8 +23,10 @@ const PAYMENT_METHODS: readonly PaymentMethod[] = ['cash', 'card', 'eTransfer']
 
 export interface ConfirmOrderInput {
   orderId: string
-  /** Optional — a counter sale always sets this; an on-account wholesale order (confirmed via OrderBuilder) has no cash-register payment and leaves it null. */
+  /** Legacy single-method shape — a counter sale that only ever pays one way, or an on-account wholesale order (confirmed via OrderBuilder, left null). Mutually exclusive with `payments`. */
   paymentMethod?: unknown
+  /** docs/SCHEMA.md §21 — one or more payments, summing exactly to the order's total. Mutually exclusive with `paymentMethod`. A cash entry's `amount` is what's actually applied to the sale — the amount tendered and change due are a client-side-only computation, never sent here. */
+  payments?: unknown
   /** Required to confirm a USD order — "today's rate," re-read fresh at the moment of actual sale, exactly like tax. Must not be supplied for a CAD order. Frozen forever once this call commits. */
   fxRate?: unknown
 }
@@ -33,6 +37,71 @@ function parsePaymentMethod(raw: unknown): PaymentMethod | null {
     throw new Error(`paymentMethod must be one of ${PAYMENT_METHODS.join(', ')}.`)
   }
   return raw as PaymentMethod
+}
+
+interface ParsedPayment {
+  method: PaymentMethod
+  amount: number
+}
+
+function parsePaymentsArray(raw: unknown): ParsedPayment[] | null {
+  if (raw == null) return null
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error('payments must be a non-empty array.')
+  }
+  return raw.map((entry, i) => {
+    const { method, amount } = (entry ?? {}) as Record<string, unknown>
+    if (typeof method !== 'string' || !(PAYMENT_METHODS as readonly string[]).includes(method)) {
+      throw new Error(`payments[${i}].method must be one of ${PAYMENT_METHODS.join(', ')}.`)
+    }
+    if (!Number.isInteger(amount) || (amount as number) <= 0) {
+      throw new Error(`payments[${i}].amount must be a positive integer (cents).`)
+    }
+    return { method: method as PaymentMethod, amount: amount as number }
+  })
+}
+
+/**
+ * Resolves this confirm's payments and the legacy single-method field they
+ * derive, per docs/SCHEMA.md §21. `payments` and `paymentMethod` on the
+ * wire are mutually exclusive — exactly one path is taken:
+ *
+ * - `payments` given: validated and used directly; Σamount must equal
+ *   `total` exactly or the confirm is rejected. `paymentMethod` is set
+ *   when every payment shares one method (so an old reader that only
+ *   knows that field keeps working for the common single-method case),
+ *   and null when the sale actually split across methods — there's no
+ *   single value that would be honest there.
+ * - `payments` omitted: the legacy shape. A given `paymentMethod` becomes
+ *   one payment for the full total; omitted/null stays an on-account
+ *   order with no payments at all.
+ */
+function resolvePayments(
+  rawPayments: unknown,
+  rawPaymentMethod: unknown,
+  total: Cents,
+): { payments: Payment[]; paymentMethod: PaymentMethod | null } {
+  const parsedPayments = parsePaymentsArray(rawPayments)
+  if (parsedPayments) {
+    if (rawPaymentMethod != null) {
+      throw new Error('Pass either payments or paymentMethod, not both.')
+    }
+    const sum = parsedPayments.reduce((s, p) => s + p.amount, 0)
+    if (sum !== total) {
+      throw new Error(`Payments sum to ${sum} cents, expected the order total of ${total} cents.`)
+    }
+    const methods = new Set(parsedPayments.map((p) => p.method))
+    return {
+      payments: parsedPayments.map((p) => ({ method: p.method, amount: cents(p.amount) })),
+      paymentMethod: methods.size === 1 ? parsedPayments[0].method : null,
+    }
+  }
+
+  const paymentMethod = parsePaymentMethod(rawPaymentMethod)
+  return {
+    payments: paymentMethod ? [{ method: paymentMethod, amount: total }] : [],
+    paymentMethod,
+  }
 }
 
 function parseConfirmFxRate(raw: unknown, currency: PurchaseCurrency): number | null {
@@ -77,6 +146,8 @@ export interface ConfirmOrderResult {
   tax: SalesOrder['tax']
   taxRateBps: SalesOrder['taxRateBps']
   total: SalesOrder['total']
+  payments: Payment[]
+  paymentMethod: PaymentMethod | null
   currency: PurchaseCurrency
   fxRate: number | null
   subtotalOriginal: ForeignCents | null
@@ -84,12 +155,11 @@ export interface ConfirmOrderResult {
 
 export async function confirmOrder(
   db: Firestore,
-  { orderId, paymentMethod, fxRate }: ConfirmOrderInput,
+  { orderId, paymentMethod, payments, fxRate }: ConfirmOrderInput,
 ): Promise<ConfirmOrderResult> {
   if (!orderId) {
     throw new Error('orderId is required.')
   }
-  const parsedPaymentMethod = parsePaymentMethod(paymentMethod)
 
   return db.runTransaction(async (tx) => {
     const orderRef = db.collection('salesOrders').doc(orderId)
@@ -162,6 +232,12 @@ export async function confirmOrder(
     const taxStatus = buyer.taxStatus ?? 'taxable'
     const { tax, appliedRateBps } = calculateTax({ subtotal, taxStatus, rateBps })
     const total = cents(subtotal + tax)
+
+    const { payments: resolvedPayments, paymentMethod: resolvedPaymentMethod } = resolvePayments(
+      payments,
+      paymentMethod,
+      total,
+    )
 
     const itemLines = lines.filter((line) => line.itemId != null)
     const bulkLines = lines.filter((line) => line.itemId == null)
@@ -240,7 +316,8 @@ export async function confirmOrder(
 
     tx.update(orderRef, {
       status: 'confirmed',
-      paymentMethod: parsedPaymentMethod,
+      paymentMethod: resolvedPaymentMethod,
+      payments: resolvedPayments,
       lines,
       subtotal,
       tax,
@@ -259,6 +336,8 @@ export async function confirmOrder(
       tax,
       taxRateBps: appliedRateBps,
       total,
+      payments: resolvedPayments,
+      paymentMethod: resolvedPaymentMethod,
       currency,
       fxRate: appliedFxRate,
       subtotalOriginal,
