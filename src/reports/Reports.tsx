@@ -1,8 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
 import { collection, collectionGroup, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
-import type { BulkReceipt, Buyer, Donor, Expense, OrderCost, Return, SalesOrder, Sku, StockItem, StockMovement } from '../types'
+import type {
+  BulkReceipt,
+  Buyer,
+  Cents,
+  Donor,
+  DonorCosts,
+  Expense,
+  OrderCost,
+  Return,
+  SalesOrder,
+  SalesOrderLineCosts,
+  Sku,
+  StockItem,
+  StockItemCosts,
+  StockMovement,
+} from '../types'
 import { netCostSharesByLine } from './aggregations'
+import type { OrderLineForCostShare } from './aggregations'
 import DonorRoiReport from './DonorRoiReport'
 import MarginReport from './MarginReport'
 import YieldReport from './YieldReport'
@@ -36,10 +52,10 @@ const TABS: { key: ReportTab; label: string }[] = [
 
 export default function Reports() {
   const [tab, setTab] = useState<ReportTab>('donorRoi')
-  const [donors, setDonors] = useState<Donor[]>([])
-  const [stockItems, setStockItems] = useState<StockItem[]>([])
+  const [donors, setDonors] = useState<(Donor & { purchaseCost: Cents })[]>([])
+  const [stockItems, setStockItems] = useState<(StockItem & { allocatedCost: Cents })[]>([])
   const [skus, setSkus] = useState<Sku[]>([])
-  const [salesOrders, setSalesOrders] = useState<SalesOrder[]>([])
+  const [salesOrders, setSalesOrders] = useState<(SalesOrder & { lines: OrderLineForCostShare[] })[]>([])
   const [buyers, setBuyers] = useState<Buyer[]>([])
   const [movements, setMovements] = useState<StockMovement[]>([])
   const [bulkReceipts, setBulkReceipts] = useState<BulkReceipt[]>([])
@@ -62,9 +78,12 @@ export default function Reports() {
       setLoading(true)
       const [
         donorsSnap,
+        donorCostsSnap,
         itemsSnap,
+        itemCostsSnap,
         skusSnap,
         ordersSnap,
+        lineCostsSnap,
         buyersSnap,
         movementsSnap,
         receiptsSnap,
@@ -73,9 +92,12 @@ export default function Reports() {
         returnsSnap,
       ] = await Promise.all([
         getDocs(collection(db, 'donors')),
+        getDocs(collection(db, 'donorCosts')),
         getDocs(collection(db, 'stockItems')),
+        getDocs(collection(db, 'stockItemCosts')),
         getDocs(collection(db, 'skus')),
         getDocs(collection(db, 'salesOrders')),
+        getDocs(collection(db, 'salesOrderLineCosts')),
         getDocs(collection(db, 'buyers')),
         getDocs(collection(db, 'stockMovements')),
         getDocs(collection(db, 'bulkReceipts')),
@@ -85,10 +107,43 @@ export default function Reports() {
       ])
       if (cancelled) return
 
-      setDonors(donorsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Donor))
-      setStockItems(itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as StockItem))
+      // docs/SCHEMA.md §22 — purchaseCost/allocatedCost/unitCost moved off
+      // these public docs to sibling manager+-only collections; this
+      // screen (manager+ only) joins them back in here, once, for every
+      // report tab below rather than each tab re-deriving its own join.
+      const purchaseCostByDonorId = new Map(
+        donorCostsSnap.docs.map((d) => [d.id, (d.data() as DonorCosts).purchaseCost]),
+      )
+      const allocatedCostByItemId = new Map(
+        itemCostsSnap.docs.map((d) => [d.id, (d.data() as StockItemCosts).allocatedCost]),
+      )
+      const lineCostsByOrderId = new Map(
+        lineCostsSnap.docs.map((d) => [d.id, (d.data() as SalesOrderLineCosts).lineCosts]),
+      )
+
+      setDonors(
+        donorsSnap.docs.map(
+          (d) => ({ id: d.id, ...d.data(), purchaseCost: purchaseCostByDonorId.get(d.id) ?? (0 as Cents) }) as Donor & {
+            purchaseCost: Cents
+          },
+        ),
+      )
+      setStockItems(
+        itemsSnap.docs.map(
+          (d) =>
+            ({ id: d.id, ...d.data(), allocatedCost: allocatedCostByItemId.get(d.id) ?? (0 as Cents) }) as StockItem & {
+              allocatedCost: Cents
+            },
+        ),
+      )
       setSkus(skusSnap.docs.map((d) => d.data() as Sku))
-      setSalesOrders(ordersSnap.docs.map((d) => d.data() as SalesOrder))
+      setSalesOrders(
+        ordersSnap.docs.map((d) => {
+          const order = d.data() as SalesOrder
+          const lineCosts = lineCostsByOrderId.get(order.orderId) ?? []
+          return { ...order, lines: order.lines.map((line, i) => ({ ...line, unitCost: lineCosts[i] ?? (0 as Cents) })) }
+        }),
+      )
       setBuyers(buyersSnap.docs.map((d) => d.data() as Buyer))
       setMovements(movementsSnap.docs.map((d) => d.data() as StockMovement))
       setBulkReceipts(receiptsSnap.docs.map((d) => d.data() as BulkReceipt))

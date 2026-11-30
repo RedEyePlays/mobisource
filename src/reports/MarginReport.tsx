@@ -9,6 +9,9 @@ import type { Cents, Return, SkuKind, StockItem, Sku } from '../types'
 
 type SkuMarginRow = ReturnType<typeof marginBySku>[number]
 
+/** docs/SCHEMA.md §22 — allocatedCost lives in stockItemCosts, not on the public StockItem doc; Reports.tsx joins the two before passing items here. */
+type StockItemWithCost = StockItem & { allocatedCost: Cents }
+
 function formatPct(pct: number | null) {
   return pct == null ? '—' : `${(pct * 100).toFixed(1)}%`
 }
@@ -20,7 +23,7 @@ export default function MarginReport({
   skus,
   netCostShareByLine,
 }: {
-  stockItems: StockItem[]
+  stockItems: StockItemWithCost[]
   /** Confirmed/shipped/paid orders — bulkMarginBySku's own revenue/cost basis for bulk SKUs. */
   salesOrders: SalesOrderForBulkMargin[]
   returns: Return[]
