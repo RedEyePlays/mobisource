@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { collection, doc, getDoc, getDocs } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
 import { getOrCreateWalkInBuyer } from './walkInBuyer'
@@ -11,11 +11,22 @@ import { resolveLinePrice } from './resolveLinePrice'
 import { calculateTax } from './calculateTax'
 import { currentTaxRateBps } from './taxRate'
 import type { DatedRate } from './taxRate'
+import { skuDescription } from './skuDescription'
+import { buildReceiptFromOrder } from './receiptFromOrder'
 import Cart from './Cart'
 import Receipt from './Receipt'
 import type { ReceiptData } from './Receipt'
 import { cents } from '../types'
-import type { Buyer, Cents, OrderLine, PaymentMethod, Sku, StockItem, TaxConfig } from '../types'
+import type { Buyer, Cents, OrderLine, PaymentMethod, SalesOrder, Sku, StockItem, TaxConfig } from '../types'
+
+interface CancelOrderResult {
+  orderId: string
+  status: 'cancelled'
+}
+
+interface CreateOrderDiscounts {
+  lineOverrides: { skuCode: string; belowCost: boolean }[]
+}
 
 interface CreateOrderResult {
   orderId: string
@@ -24,6 +35,7 @@ interface CreateOrderResult {
   taxRateBps: number
   total: Cents
   lines: OrderLine[]
+  discounts: CreateOrderDiscounts | null
 }
 
 interface ConfirmOrderResult {
@@ -41,8 +53,33 @@ const PAYMENT_METHODS: { key: PaymentMethod; label: string }[] = [
   { key: 'eTransfer', label: 'e-Transfer' },
 ]
 
+const DISCOUNT_REASONS = ['Price match', 'Manager comp', 'Loyal customer', 'Damaged packaging', 'Other']
+
 function formatCents(cents: Cents) {
   return `$${(cents / 100).toFixed(2)}`
+}
+
+const DAY_MS = 1000 * 60 * 60 * 24
+
+// Informational only — the 7-day auto-expiry sweep re-derives age itself,
+// server-side, at run time (docs/SCHEMA.md §14), same as OrderList.tsx's
+// quoteAgeDays.
+function parkedAgeDays(order: SalesOrder): number {
+  return Math.floor((Date.now() - order.createdAt.toDate().getTime()) / DAY_MS)
+}
+
+function cartLineKey(line: CartLine): string {
+  return line.kind === 'item' ? line.itemId : line.skuCode
+}
+
+interface LineOverrideDraft {
+  unitPriceStr: string
+  reason: string
+}
+
+interface PaymentEntry {
+  method: PaymentMethod
+  amountStr: string
 }
 
 export default function PosScreen() {
@@ -55,6 +92,7 @@ export default function PosScreen() {
   const [cart, setCart] = useState<CartLine[]>([])
   const [skuCache, setSkuCache] = useState<Record<string, Sku>>({})
   const allSkusRef = useRef<Sku[] | null>(null)
+  const [quickAddSkus, setQuickAddSkus] = useState<Sku[]>([])
 
   const [scanValue, setScanValue] = useState('')
   const [scanError, setScanError] = useState('')
@@ -64,11 +102,31 @@ export default function PosScreen() {
   const [searchResults, setSearchResults] = useState<Sku[]>([])
   const [picker, setPicker] = useState<{ sku: Sku; items: StockItem[] } | null>(null)
 
+  const [discountOpen, setDiscountOpen] = useState(false)
+  const [saleDiscountType, setSaleDiscountType] = useState<'amount' | 'percent'>('amount')
+  const [saleDiscountValue, setSaleDiscountValue] = useState('')
+  const [saleDiscountReason, setSaleDiscountReason] = useState('')
+  const [lineOverrides, setLineOverrides] = useState<Record<string, LineOverrideDraft>>({})
+
   const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [splitPayment, setSplitPayment] = useState(false)
+  const [payments, setPayments] = useState<PaymentEntry[]>([{ method: 'cash', amountStr: '' }])
+  const [cashTendered, setCashTendered] = useState('')
   const [charging, setCharging] = useState(false)
+  const [parking, setParking] = useState(false)
   const [checkoutError, setCheckoutError] = useState('')
   const [pendingOrder, setPendingOrder] = useState<CreateOrderResult | null>(null)
   const [receipt, setReceipt] = useState<ReceiptData | null>(null)
+  const [parkedMessage, setParkedMessage] = useState('')
+  const [belowCostConfirm, setBelowCostConfirm] = useState<{ order: CreateOrderResult; skuCodes: string[] } | null>(
+    null,
+  )
+  const [resumedOrder, setResumedOrder] = useState<SalesOrder | null>(null)
+  const [resumeError, setResumeError] = useState('')
+  const [cancellingResumed, setCancellingResumed] = useState(false)
+  const [parkedOrders, setParkedOrders] = useState<SalesOrder[]>([])
+  const [resumingOrderId, setResumingOrderId] = useState<string | null>(null)
+  const [cancellingParkedId, setCancellingParkedId] = useState<string | null>(null)
   // Preview only, for the "Charge $X" button before checkout — confirmOrder
   // re-reads config/tax itself and freezes the authoritative rate.
   const [taxRates, setTaxRates] = useState<DatedRate[] | null>(null)
@@ -101,6 +159,91 @@ export default function PosScreen() {
   }, [])
 
   useEffect(() => {
+    let cancelled = false
+    getDocs(collection(db, 'skus')).then((snap) => {
+      if (cancelled) return
+      const skus = snap.docs.map((d) => d.data() as Sku)
+      allSkusRef.current = skus.filter((s) => s.active)
+      setQuickAddSkus(skus.filter((s) => s.active && s.quickAdd))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Parked walk-in sales (docs/SCHEMA.md §21): quoted orders waiting to be
+  // resumed or cancelled at the counter, listed right on this screen.
+  async function loadParkedOrders() {
+    const snap = await getDocs(query(collection(db, 'salesOrders'), where('status', '==', 'quoted')))
+    setParkedOrders(snap.docs.map((d) => d.data() as SalesOrder))
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    loadParkedOrders().catch(() => {
+      if (!cancelled) setResumeError('Could not load parked sales.')
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Resuming a parked sale: that order was already quoted (createOrder
+  // reserved its serialized items) — jump straight to checkout against it
+  // rather than re-quoting, so a second createOrder is never fired for the
+  // same stock.
+  async function loadResumeOrder(orderId: string) {
+    setResumeError('')
+    setResumingOrderId(orderId)
+    try {
+      const orderSnap = await getDoc(doc(db, 'salesOrders', orderId))
+      if (!orderSnap.exists()) {
+        setResumeError(`Order not found: ${orderId}`)
+        return
+      }
+      const order = orderSnap.data() as SalesOrder
+      if (order.status !== 'quoted') {
+        setResumeError(`Order ${orderId} is '${order.status}', not a parked sale.`)
+        return
+      }
+      const buyerSnap = await getDoc(doc(db, 'buyers', order.buyerId))
+
+      setResumedOrder(order)
+      if (buyerSnap.exists()) setBuyer(buyerSnap.data() as Buyer)
+      setPendingOrder({
+        orderId: order.orderId,
+        subtotal: order.subtotal,
+        tax: order.tax,
+        taxRateBps: order.taxRateBps,
+        total: order.total,
+        lines: order.lines,
+        discounts: (order.discounts as unknown as CreateOrderDiscounts) ?? null,
+      })
+      setCheckoutOpen(true)
+      setPayments([{ method: 'cash', amountStr: (order.total / 100).toFixed(2) }])
+    } catch (err) {
+      setResumeError((err as Error).message)
+    } finally {
+      setResumingOrderId(null)
+    }
+  }
+
+  async function handleCancelParked(orderId: string) {
+    setResumeError('')
+    setCancellingParkedId(orderId)
+    try {
+      const cancelOrder = httpsCallable<{ orderId: string }, CancelOrderResult>(functions, 'cancelOrder')
+      await cancelOrder({ orderId })
+      await loadParkedOrders()
+    } catch (err) {
+      setResumeError((err as Error).message)
+    } finally {
+      setCancellingParkedId(null)
+    }
+  }
+
+  useEffect(() => {
     if (!receipt && !picker) scanInputRef.current?.focus()
   }, [receipt, picker, cart])
 
@@ -128,11 +271,14 @@ export default function PosScreen() {
   // Every cart edit invalidates any order already quoted against the old
   // cart contents (pendingOrder — see handleCharge's retry path) and any
   // checkout error from a previous attempt, so both are cleared here
-  // rather than at each call site.
+  // rather than at each call site. Discounts are keyed by line, so they'd
+  // silently become stale against a different cart too — cleared with it.
   function mutateCart(updater: (c: CartLine[]) => CartLine[]) {
     setCart(updater)
     setPendingOrder(null)
     setCheckoutError('')
+    setLineOverrides({})
+    setBelowCostConfirm(null)
   }
 
   async function addBulk(sku: Sku) {
@@ -197,11 +343,35 @@ export default function PosScreen() {
     }
   }
 
+  async function handleQuickAdd(sku: Sku) {
+    setScanError('')
+    try {
+      if (sku.trackingMode === 'bulk') {
+        await addBulk(sku)
+      } else {
+        await resolveSerialized(sku)
+      }
+    } catch (err) {
+      setScanError((err as Error).message)
+    }
+  }
+
   async function handleSearchChange(q: string) {
     setSearchQuery(q)
     const skus = await loadAllSkus()
     const query = q.trim().toLowerCase()
-    setSearchResults(query ? skus.filter((s) => s.skuCode.toLowerCase().includes(query)).slice(0, 20) : [])
+    setSearchResults(
+      query
+        ? skus
+            .filter(
+              (s) =>
+                s.skuCode.toLowerCase().includes(query) ||
+                String(s.skuNumber ?? '').includes(query) ||
+                (s.displayName ?? '').toLowerCase().includes(query),
+            )
+            .slice(0, 20)
+        : [],
+    )
   }
 
   async function handleSearchPick(sku: Sku) {
@@ -246,60 +416,209 @@ export default function PosScreen() {
     setCheckoutError('')
     setPendingOrder(null)
     setReceipt(null)
+    setLineOverrides({})
+    setSaleDiscountValue('')
+    setSaleDiscountReason('')
+    setDiscountOpen(false)
+    setSplitPayment(false)
+    setPayments([{ method: 'cash', amountStr: '' }])
+    setCashTendered('')
+    setParkedMessage('')
+    setBelowCostConfirm(null)
+    setResumedOrder(null)
+    setResumeError('')
   }
 
-  async function handleCharge(paymentMethod: PaymentMethod) {
+  function setLineOverride(key: string, patch: Partial<LineOverrideDraft>) {
+    const defaults: LineOverrideDraft = { unitPriceStr: '', reason: '' }
+    setLineOverrides((o) => ({ ...o, [key]: { ...defaults, ...o[key], ...patch } }))
+  }
+
+  function clearLineOverride(key: string) {
+    setLineOverrides((o) => {
+      const next = { ...o }
+      delete next[key]
+      return next
+    })
+  }
+
+  // Shared by charge and park — both quote the same way; only confirming
+  // differs. Builds the discount instructions the server actually applies
+  // (docs/SCHEMA.md §21): the client only ever sends *instructions*, never
+  // a final price.
+  async function buildCreateOrderRequest() {
+    const itemIds = cart.filter((l): l is CartLine & { kind: 'item' } => l.kind === 'item').map((l) => l.itemId)
+    const bulkLines = cart
+      .filter((l): l is CartLine & { kind: 'bulk' } => l.kind === 'bulk')
+      .map((l) => ({ skuCode: l.skuCode, qty: l.qty }))
+
+    const overrideEntries = Object.entries(lineOverrides).filter(([, draft]) => draft.unitPriceStr.trim() !== '')
+    const lineOverridesPayload = overrideEntries.map(([key, draft]) => {
+      const line = cart.find((l) => cartLineKey(l) === key)!
+      return {
+        ...(line.kind === 'item' ? { itemId: line.itemId } : { skuCode: line.skuCode }),
+        unitPrice: Math.round(Number(draft.unitPriceStr) * 100),
+        reason: draft.reason || 'Price override',
+      }
+    })
+
+    const saleDiscountPayload =
+      saleDiscountValue.trim() !== ''
+        ? {
+            type: saleDiscountType,
+            value: saleDiscountType === 'amount' ? Math.round(Number(saleDiscountValue) * 100) : Number(saleDiscountValue),
+            reason: saleDiscountReason || 'Sale discount',
+          }
+        : undefined
+
+    return {
+      buyerId: buyer!.buyerId,
+      itemIds,
+      bulkLines,
+      ...(lineOverridesPayload.length > 0 ? { lineOverrides: lineOverridesPayload } : {}),
+      ...(saleDiscountPayload ? { saleDiscount: saleDiscountPayload } : {}),
+    }
+  }
+
+  async function quoteOrReuse(): Promise<CreateOrderResult> {
+    if (pendingOrder) return pendingOrder
+    const createOrder = httpsCallable<Record<string, unknown>, CreateOrderResult>(functions, 'createOrder')
+    const created = await createOrder(await buildCreateOrderRequest())
+    setPendingOrder(created.data)
+    return created.data
+  }
+
+  async function handlePark() {
+    if (!buyer) return
+    setParking(true)
+    setCheckoutError('')
+    try {
+      await quoteOrReuse()
+      setParkedMessage('Sale parked — resume or cancel it below.')
+      setCart([])
+      setPendingOrder(null)
+      setLineOverrides({})
+      setSaleDiscountValue('')
+      setSaleDiscountReason('')
+      setDiscountOpen(false)
+      setCheckoutOpen(false)
+      await loadParkedOrders()
+    } catch (err) {
+      setCheckoutError((err as Error).message)
+    } finally {
+      setParking(false)
+    }
+  }
+
+  async function handleCancelResumed() {
+    if (!resumedOrder) return
+    setCancellingResumed(true)
+    setCheckoutError('')
+    try {
+      const cancelOrder = httpsCallable<{ orderId: string }, CancelOrderResult>(functions, 'cancelOrder')
+      await cancelOrder({ orderId: resumedOrder.orderId })
+      resetSale()
+      await loadParkedOrders()
+    } catch (err) {
+      setCheckoutError((err as Error).message)
+    } finally {
+      setCancellingResumed(false)
+    }
+  }
+
+  function addPaymentRow() {
+    setPayments((p) => [...p, { method: 'card', amountStr: '' }])
+  }
+
+  function removePaymentRow(index: number) {
+    setPayments((p) => p.filter((_, i) => i !== index))
+  }
+
+  function updatePaymentRow(index: number, patch: Partial<PaymentEntry>) {
+    setPayments((p) => p.map((row, i) => (i === index ? { ...row, ...patch } : row)))
+  }
+
+  async function finalizeCharge(order: CreateOrderResult, paymentArg: { paymentMethod?: PaymentMethod; payments?: { method: PaymentMethod; amount: number }[] }, cashChange?: Cents) {
+    const confirmOrder = httpsCallable<Record<string, unknown>, ConfirmOrderResult>(functions, 'confirmOrder')
+    const confirmed = await confirmOrder({ orderId: order.orderId, ...paymentArg })
+
+    const skuByCode = new Map(Object.entries(skuCache))
+    const orderForReceipt: SalesOrder = {
+      orderId: order.orderId,
+      buyerId: buyer!.buyerId,
+      lines: order.lines,
+      subtotal: confirmed.data.subtotal,
+      tax: confirmed.data.tax,
+      taxRateBps: confirmed.data.taxRateBps,
+      taxStatus: buyer!.taxStatus ?? 'taxable',
+      total: confirmed.data.total,
+      status: 'confirmed',
+      createdAt: null as never,
+      confirmedAt: { toDate: () => new Date() } as never,
+      paymentMethod: paymentArg.paymentMethod ?? null,
+      payments: paymentArg.payments?.map((p) => ({ method: p.method, amount: cents(p.amount) })) ?? [],
+      currency: 'CAD',
+      fxRate: null,
+      subtotalOriginal: null,
+    }
+    setReceipt(buildReceiptFromOrder(orderForReceipt, buyer!, skuByCode, cashChange))
+    setCart([])
+    setPendingOrder(null)
+    setCheckoutOpen(false)
+    await loadParkedOrders()
+  }
+
+  /**
+   * Quotes (or reuses the existing quote) and checks the server's own
+   * belowCost flags on any line override — docs/SCHEMA.md §21 allows a
+   * below-cost override, but wants it confirmed on screen before
+   * charging. Returns null (and sets belowCostConfirm) the first time a
+   * fresh quote comes back with one, so the caller stops there instead of
+   * charging immediately; returns the order once there's nothing new to
+   * warn about (either there never was one, or the cashier already saw
+   * this exact quote's warning and chose to continue).
+   */
+  async function quoteWithBelowCostGuard(): Promise<CreateOrderResult | null> {
+    const order = await quoteOrReuse()
+    const belowCostCodes = (order.discounts?.lineOverrides ?? []).filter((o) => o.belowCost).map((o) => o.skuCode)
+    if (belowCostCodes.length > 0 && belowCostConfirm?.order.orderId !== order.orderId) {
+      setBelowCostConfirm({ order, skuCodes: belowCostCodes })
+      return null
+    }
+    return order
+  }
+
+  async function handleChargeSingle(paymentMethod: PaymentMethod) {
     if (!buyer) return
     setCharging(true)
     setCheckoutError('')
     try {
-      // A retry after a failed confirmOrder reuses the same already-quoted
-      // order instead of quoting again — createOrder only runs once per sale.
-      let order = pendingOrder
-      if (!order) {
-        const itemIds = cart.filter((l): l is CartLine & { kind: 'item' } => l.kind === 'item').map((l) => l.itemId)
-        const bulkLines = cart
-          .filter((l): l is CartLine & { kind: 'bulk' } => l.kind === 'bulk')
-          .map((l) => ({ skuCode: l.skuCode, qty: l.qty }))
-        const createOrder = httpsCallable<
-          { buyerId: string; itemIds: string[]; bulkLines: { skuCode: string; qty: number }[] },
-          CreateOrderResult
-        >(functions, 'createOrder')
-        const created = await createOrder({ buyerId: buyer.buyerId, itemIds, bulkLines })
-        order = created.data
-        setPendingOrder(order)
+      const order = await quoteWithBelowCostGuard()
+      if (!order) return
+      let cashChange: Cents | undefined
+      if (paymentMethod === 'cash' && cashTendered.trim() !== '') {
+        const tendered = Math.round(Number(cashTendered) * 100)
+        cashChange = cents(Math.max(0, tendered - order.total))
       }
+      await finalizeCharge(order, { paymentMethod }, cashChange)
+    } catch (err) {
+      setCheckoutError((err as Error).message)
+    } finally {
+      setCharging(false)
+    }
+  }
 
-      const confirmOrder = httpsCallable<{ orderId: string; paymentMethod: PaymentMethod }, ConfirmOrderResult>(
-        functions,
-        'confirmOrder',
-      )
-      const confirmed = await confirmOrder({ orderId: order.orderId, paymentMethod })
-
-      // The receipt shows confirmOrder's authoritative, frozen values — not
-      // createOrder's pre-confirm preview — since those are the ones that
-      // actually get charged and can never change afterward.
-      setReceipt({
-        orderId: order.orderId,
-        buyerName: buyer.name,
-        paymentMethod,
-        lines: order.lines.map((line) => ({
-          skuCode: line.skuCode,
-          label: skuCache[line.skuCode]
-            ? `${skuCache[line.skuCode].partType} · ${skuCache[line.skuCode].model}`
-            : line.skuCode,
-          qty: line.qty,
-          unitPrice: line.unitPrice,
-        })),
-        subtotal: confirmed.data.subtotal,
-        tax: confirmed.data.tax,
-        taxRateBps: confirmed.data.taxRateBps,
-        total: confirmed.data.total,
-        confirmedAt: new Date(),
-      })
-      setCart([])
-      setPendingOrder(null)
-      setCheckoutOpen(false)
+  async function handleChargeSplit() {
+    if (!buyer) return
+    setCharging(true)
+    setCheckoutError('')
+    try {
+      const order = await quoteWithBelowCostGuard()
+      if (!order) return
+      const parsedPayments = payments
+        .filter((p) => p.amountStr.trim() !== '')
+        .map((p) => ({ method: p.method, amount: Math.round(Number(p.amountStr) * 100) }))
+      await finalizeCharge(order, { payments: parsedPayments })
     } catch (err) {
       setCheckoutError((err as Error).message)
     } finally {
@@ -322,10 +641,22 @@ export default function PosScreen() {
     )
   }
 
-  const subtotal = cart.reduce((sum, line) => {
-    const unitPrice = resolveLinePrice({ sku: line.sku, buyer, qty: line.qty })
+  const subtotalPreview = cart.reduce((sum, line) => {
+    const override = lineOverrides[cartLineKey(line)]
+    const unitPrice =
+      override && override.unitPriceStr.trim() !== ''
+        ? Math.round(Number(override.unitPriceStr) * 100)
+        : resolveLinePrice({ sku: line.sku, buyer, qty: line.qty })
     return sum + unitPrice * line.qty
   }, 0) as Cents
+
+  const saleDiscountPreview =
+    saleDiscountValue.trim() !== ''
+      ? saleDiscountType === 'amount'
+        ? Math.round(Number(saleDiscountValue) * 100)
+        : Math.round(subtotalPreview * (Number(saleDiscountValue) / 100))
+      : 0
+  const discountedSubtotalPreview = cents(Math.max(0, subtotalPreview - saleDiscountPreview))
 
   // Preview only — same caveat as resolveLinePrice above. Falls back to $0
   // tax (subtotal-only total) if config/tax hasn't loaded yet or has no
@@ -335,16 +666,29 @@ export default function PosScreen() {
   if (taxRates) {
     try {
       const rateBps = currentTaxRateBps(taxRates, new Date())
-      previewTax = calculateTax({ subtotal, taxStatus: buyer.taxStatus ?? 'taxable', rateBps }).tax
+      previewTax = calculateTax({ subtotal: discountedSubtotalPreview, taxStatus: buyer.taxStatus ?? 'taxable', rateBps }).tax
     } catch {
       // no rate effective yet — leave previewTax at $0
     }
   }
-  const total = cents(subtotal + previewTax)
+  const totalPreview = resumedOrder ? resumedOrder.total : cents(discountedSubtotalPreview + previewTax)
+
+  const paymentsSum = payments.reduce((sum, p) => sum + (Math.round(Number(p.amountStr || '0') * 100) || 0), 0)
+  const paymentsBalanced = splitPayment ? paymentsSum === totalPreview : true
+  const hasSomethingToCheckOut = cart.length > 0 || resumedOrder != null
 
   return (
     <div className="mx-auto max-w-2xl p-4 pb-40 sm:p-6">
       <h2 className="page-title mb-4">Sell</h2>
+
+      {parkedMessage && (
+        <p className="banner-success mb-4">
+          {parkedMessage}{' '}
+          <button type="button" className="underline" onClick={() => setParkedMessage('')}>
+            Dismiss
+          </button>
+        </p>
+      )}
 
       {/* Buyer */}
       <div className="card mb-4 p-3">
@@ -401,13 +745,116 @@ export default function PosScreen() {
         )}
       </div>
 
+      {resumeError && <p className="banner-danger mb-4">{resumeError}</p>}
+
+      {resumedOrder && (
+        <div className="card mb-4 flex flex-col gap-2 p-3">
+          <p className="eyebrow">Resuming parked sale</p>
+          <div className="table-wrap">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th>SKU</th>
+                  <th>Qty</th>
+                  <th>Price</th>
+                </tr>
+              </thead>
+              <tbody>
+                {resumedOrder.lines.map((line, i) => (
+                  <tr key={`${line.skuCode}-${i}`}>
+                    <td className="font-mono text-sm">{line.skuCode}</td>
+                    <td>{line.qty}</td>
+                    <td className="num-md">{formatCents(cents(line.unitPrice * line.qty))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button
+            type="button"
+            disabled={cancellingResumed}
+            onClick={() => void handleCancelResumed()}
+            className="btn-secondary btn-sm self-start"
+          >
+            {cancellingResumed ? '…' : 'Cancel parked sale'}
+          </button>
+        </div>
+      )}
+
+      {!resumedOrder && parkedOrders.length > 0 && (
+        <div className="card mb-4 flex flex-col gap-2 p-3">
+          <p className="eyebrow">Parked sales</p>
+          <div className="table-wrap">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th>Age</th>
+                  <th>Items</th>
+                  <th>Total</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {parkedOrders.map((order) => (
+                  <tr key={order.orderId}>
+                    <td className={parkedAgeDays(order) >= 7 ? 'text-danger' : undefined}>
+                      {parkedAgeDays(order)}d
+                    </td>
+                    <td>{order.lines.reduce((sum, line) => sum + line.qty, 0)}</td>
+                    <td className="num-md">{formatCents(order.total)}</td>
+                    <td>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={resumingOrderId === order.orderId}
+                          onClick={() => void loadResumeOrder(order.orderId)}
+                          className="btn-secondary btn-sm"
+                        >
+                          {resumingOrderId === order.orderId ? '…' : 'Resume'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={cancellingParkedId === order.orderId}
+                          onClick={() => void handleCancelParked(order.orderId)}
+                          className="btn-secondary btn-sm"
+                        >
+                          {cancellingParkedId === order.orderId ? '…' : 'Cancel'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Quick-add */}
+      {!resumedOrder && quickAddSkus.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {quickAddSkus.map((sku) => (
+            <button
+              key={sku.skuCode}
+              type="button"
+              onClick={() => void handleQuickAdd(sku)}
+              className="btn-secondary px-4 py-3 text-base"
+            >
+              {skuDescription(sku)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {!resumedOrder && (
+      <>
       {/* Scan */}
       <form onSubmit={handleScanSubmit} className="mb-2 flex gap-2">
         <input
           ref={scanInputRef}
           value={scanValue}
           onChange={(e) => setScanValue(e.target.value)}
-          placeholder="Scan a label…"
+          placeholder="Scan a label, barcode, or type a SKU number…"
           autoFocus
           className="input"
           disabled={resolving}
@@ -426,7 +873,7 @@ export default function PosScreen() {
           <input
             value={searchQuery}
             onChange={(e) => void handleSearchChange(e.target.value)}
-            placeholder="Search by SKU code"
+            placeholder="Search by SKU code, number, or name"
             autoFocus
             className="input mb-2"
           />
@@ -438,10 +885,10 @@ export default function PosScreen() {
                 onClick={() => void handleSearchPick(sku)}
                 className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left"
               >
-                <div className="font-mono text-sm">{sku.skuCode}</div>
-                <div className="text-muted text-xs">
-                  {sku.partType} · {sku.model} · {sku.trackingMode}
+                <div className="font-mono text-sm">
+                  #{sku.skuNumber ?? '—'} · {sku.skuCode}
                 </div>
+                <div className="text-muted text-xs">{skuDescription(sku)}</div>
               </button>
             ))}
           </div>
@@ -475,26 +922,224 @@ export default function PosScreen() {
       <Cart lines={cart} buyer={buyer} onRemove={removeLine} onQtyChange={changeQty} />
 
       {cart.length > 0 && (
+        <>
+          <button
+            type="button"
+            onClick={() => setDiscountOpen((v) => !v)}
+            className="text-muted mt-3 text-sm"
+          >
+            {discountOpen ? 'Hide discounts' : 'Apply a discount'}
+          </button>
+
+          {discountOpen && (
+            <div className="card mt-2 flex flex-col gap-3 p-3">
+              <p className="section-title">Line overrides</p>
+              {cart.map((line) => {
+                const key = cartLineKey(line)
+                const override = lineOverrides[key]
+                return (
+                  <div key={key} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm">{skuDescription(line.sku)}</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="New price"
+                      value={override?.unitPriceStr ?? ''}
+                      onChange={(e) => setLineOverride(key, { unitPriceStr: e.target.value })}
+                      className="input min-h-9 w-24 py-1 text-sm"
+                    />
+                    {override && override.unitPriceStr.trim() !== '' && (
+                      <>
+                        <select
+                          value={override.reason}
+                          onChange={(e) => setLineOverride(key, { reason: e.target.value })}
+                          className="select min-h-9 py-1 text-sm"
+                        >
+                          <option value="">Reason…</option>
+                          {DISCOUNT_REASONS.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                        <button type="button" onClick={() => clearLineOverride(key)} className="text-danger text-xs">
+                          Clear
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )
+              })}
+
+              <p className="section-title">Whole-sale discount</p>
+              <div className="flex items-center gap-2">
+                <select
+                  value={saleDiscountType}
+                  onChange={(e) => setSaleDiscountType(e.target.value as 'amount' | 'percent')}
+                  className="select min-h-9 py-1 text-sm"
+                >
+                  <option value="amount">$ off</option>
+                  <option value="percent">% off</option>
+                </select>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={saleDiscountValue}
+                  onChange={(e) => setSaleDiscountValue(e.target.value)}
+                  className="input min-h-9 w-24 py-1 text-sm"
+                  placeholder={saleDiscountType === 'amount' ? '10.00' : '10'}
+                />
+                {saleDiscountValue.trim() !== '' && (
+                  <select
+                    value={saleDiscountReason}
+                    onChange={(e) => setSaleDiscountReason(e.target.value)}
+                    className="select min-h-9 py-1 text-sm"
+                  >
+                    <option value="">Reason…</option>
+                    {DISCOUNT_REASONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+            </div>
+          )}
+        </>
+      )}
+      </>
+      )}
+
+      {belowCostConfirm && (
+        <p className="banner-danger mt-3 text-sm">
+          {belowCostConfirm.skuCodes.join(', ')} {belowCostConfirm.skuCodes.length > 1 ? 'are' : 'is'} priced below
+          cost on this sale — tapping Charge again confirms that's intentional.
+        </p>
+      )}
+
+      {hasSomethingToCheckOut && (
         <div className="action-bar">
           <div className="mx-auto max-w-2xl">
             {checkoutError && <p className="banner-danger mb-2">{checkoutError}</p>}
             {!checkoutOpen ? (
-              <button type="button" onClick={() => setCheckoutOpen(true)} className="btn-primary btn-block text-lg">
-                Charge {formatCents(total)}
-              </button>
-            ) : (
               <div className="flex gap-2">
-                {PAYMENT_METHODS.map((pm) => (
-                  <button
-                    key={pm.key}
-                    type="button"
-                    disabled={charging}
-                    onClick={() => void handleCharge(pm.key)}
-                    className="btn-primary flex-1"
-                  >
-                    {pm.label}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCheckoutOpen(true)
+                    setPayments([{ method: 'cash', amountStr: (totalPreview / 100).toFixed(2) }])
+                  }}
+                  className="btn-primary btn-block flex-1 text-lg"
+                >
+                  Charge {formatCents(totalPreview)}
+                </button>
+                {!resumedOrder && (
+                  <button type="button" disabled={parking} onClick={() => void handlePark()} className="btn-secondary">
+                    {parking ? '…' : 'Park'}
                   </button>
-                ))}
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={splitPayment}
+                    onChange={(e) => setSplitPayment(e.target.checked)}
+                    className="checkbox"
+                  />
+                  Split payment across methods
+                </label>
+
+                {!splitPayment ? (
+                  <>
+                    <label className="field">
+                      Cash tendered (optional — shows change due)
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={cashTendered}
+                        onChange={(e) => setCashTendered(e.target.value)}
+                        className="input"
+                        placeholder={(totalPreview / 100).toFixed(2)}
+                      />
+                    </label>
+                    {cashTendered.trim() !== '' && (
+                      <p className="text-muted text-sm">
+                        Change due:{' '}
+                        {formatCents(cents(Math.max(0, Math.round(Number(cashTendered) * 100) - totalPreview)))}
+                      </p>
+                    )}
+                    <div className="flex gap-2">
+                      {PAYMENT_METHODS.map((pm) => (
+                        <button
+                          key={pm.key}
+                          type="button"
+                          disabled={charging}
+                          onClick={() => void handleChargeSingle(pm.key)}
+                          className="btn-primary flex-1"
+                        >
+                          {pm.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {payments.map((p, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <select
+                          value={p.method}
+                          onChange={(e) => updatePaymentRow(i, { method: e.target.value as PaymentMethod })}
+                          className="select min-h-9 py-1 text-sm"
+                        >
+                          {PAYMENT_METHODS.map((pm) => (
+                            <option key={pm.key} value={pm.key}>
+                              {pm.label}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={p.amountStr}
+                          onChange={(e) => updatePaymentRow(i, { amountStr: e.target.value })}
+                          className="input min-h-9 flex-1 py-1 text-sm"
+                          placeholder="0.00"
+                        />
+                        {payments.length > 1 && (
+                          <button type="button" onClick={() => removePaymentRow(i)} className="text-danger text-xs">
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    <button type="button" onClick={addPaymentRow} className="text-muted text-left text-sm">
+                      + Add payment method
+                    </button>
+                    <p className={paymentsBalanced ? 'text-muted text-sm' : 'text-danger text-sm'}>
+                      {formatCents(cents(paymentsSum))} of {formatCents(totalPreview)}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={charging || !paymentsBalanced}
+                      onClick={() => void handleChargeSplit()}
+                      className="btn-primary btn-block"
+                    >
+                      {charging ? '…' : 'Charge'}
+                    </button>
+                  </>
+                )}
+
+                <button type="button" onClick={() => setCheckoutOpen(false)} className="text-muted text-sm">
+                  Back
+                </button>
               </div>
             )}
           </div>

@@ -1,9 +1,12 @@
 import { Fragment, useEffect, useState } from 'react'
-import { collection, getDocs, orderBy, query } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, orderBy, query } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
 import { downloadInvoicePdf } from './downloadInvoice'
-import type { Cents, OrderCost, OrderCostType, SalesOrder } from '../types'
+import { buildReceiptFromOrder } from '../pos/receiptFromOrder'
+import Receipt from '../pos/Receipt'
+import type { ReceiptData } from '../pos/Receipt'
+import type { Buyer, Cents, OrderCost, OrderCostType, SalesOrder, Sku } from '../types'
 
 function formatCents(cents: Cents) {
   return `$${(cents / 100).toFixed(2)}`
@@ -45,6 +48,10 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
   const [costNote, setCostNote] = useState('')
   const [addingCost, setAddingCost] = useState(false)
 
+  const [reprintingId, setReprintingId] = useState<string | null>(null)
+  const [reprintReceipt, setReprintReceipt] = useState<ReceiptData | null>(null)
+  const [reprintError, setReprintError] = useState('')
+
   async function handleDownloadInvoice(orderId: string) {
     setActionError('')
     setDownloadingId(orderId)
@@ -54,6 +61,32 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
       setActionError((err as Error).message)
     } finally {
       setDownloadingId(null)
+    }
+  }
+
+  // Rebuilds a confirmed order's receipt from its stored doc — the same
+  // buildReceiptFromOrder PosScreen.tsx uses right after charging, so a
+  // reprint shows the exact same split payments and discounts.
+  async function handleReprint(order: SalesOrder) {
+    setReprintError('')
+    setReprintingId(order.orderId)
+    try {
+      const buyerSnap = await getDoc(doc(db, 'buyers', order.buyerId))
+      if (!buyerSnap.exists()) throw new Error(`Buyer not found: ${order.buyerId}`)
+      const buyer = buyerSnap.data() as Buyer
+
+      const skuCodes = [...new Set(order.lines.map((line) => line.skuCode))]
+      const skuDocs = await Promise.all(skuCodes.map((skuCode) => getDoc(doc(db, 'skus', skuCode))))
+      const skuByCode = new Map<string, Sku>()
+      for (const snap of skuDocs) {
+        if (snap.exists()) skuByCode.set(snap.id, snap.data() as Sku)
+      }
+
+      setReprintReceipt(buildReceiptFromOrder(order, buyer, skuByCode))
+    } catch (err) {
+      setReprintError((err as Error).message)
+    } finally {
+      setReprintingId(null)
     }
   }
 
@@ -128,6 +161,10 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
     }
   }, [refreshKey])
 
+  if (reprintReceipt) {
+    return <Receipt receipt={reprintReceipt} onNewSale={() => setReprintReceipt(null)} closeLabel="Close" />
+  }
+
   return (
     <div className="p-4 sm:p-6">
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -143,6 +180,7 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
       </div>
 
       {actionError && <p className="banner-danger mb-3">{actionError}</p>}
+      {reprintError && <p className="banner-danger mb-3">{reprintError}</p>}
 
       {loading ? (
         <div className="loading-state">
@@ -221,6 +259,16 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                           >
                             {downloadingId === order.orderId ? '…' : 'Download invoice'}
                           </button>
+                          {order.confirmedAt && (
+                            <button
+                              type="button"
+                              disabled={reprintingId === order.orderId}
+                              onClick={() => void handleReprint(order)}
+                              className="btn-secondary btn-sm"
+                            >
+                              {reprintingId === order.orderId ? '…' : 'Reprint receipt'}
+                            </button>
+                          )}
                           <button type="button" onClick={() => onReturn(order)} className="btn-secondary btn-sm">
                             Process return
                           </button>
