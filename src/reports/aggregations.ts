@@ -134,6 +134,7 @@ export function donorRoiByModel(donors: DonorRoiInput[], stockItems: StockItemFo
 // ---------------------------------------------------------------------------
 
 export interface StockItemForMargin {
+  itemId: string
   skuCode: string
   status: StockItemStatus
   soldPrice: Cents | null
@@ -149,11 +150,16 @@ export interface SkuMarginRow {
   totalRevenue: Cents
   totalCost: Cents
   totalMargin: Cents
+  /** totalMargin minus each sold item's share of its order's sale costs (docs/SCHEMA.md §20) — see netCostSharesByItem. Null when no cost-share data was supplied, so a caller that hasn't wired up order costs yet renders unchanged rather than showing a misleading $0 everywhere. */
+  totalNetMargin: Cents | null
   avgMargin: Cents | null
   marginPct: number | null
 }
 
-export function marginBySku(stockItems: StockItemForMargin[]): SkuMarginRow[] {
+export function marginBySku(
+  stockItems: StockItemForMargin[],
+  netCostShareByItemId?: Map<string, Cents>,
+): SkuMarginRow[] {
   const bySku = new Map<string, StockItemForMargin[]>()
   for (const item of stockItems) {
     const list = bySku.get(item.skuCode) ?? []
@@ -171,6 +177,9 @@ export function marginBySku(stockItems: StockItemForMargin[]): SkuMarginRow[] {
     const writtenOffCost = writtenOffReturns.reduce((sum, item) => sum + item.allocatedCost, 0)
     const totalCost = cents(soldCost + writtenOffCost)
     const totalMargin = cents(totalRevenue - totalCost)
+    const totalNetMargin = netCostShareByItemId
+      ? cents(totalMargin - sold.reduce((sum, item) => sum + (netCostShareByItemId.get(item.itemId) ?? 0), 0))
+      : null
 
     return {
       skuCode,
@@ -180,12 +189,95 @@ export function marginBySku(stockItems: StockItemForMargin[]): SkuMarginRow[] {
       totalRevenue,
       totalCost,
       totalMargin,
+      totalNetMargin,
       avgMargin: sold.length > 0 ? cents(totalMargin / sold.length) : null,
       marginPct: totalRevenue > 0 ? totalMargin / totalRevenue : null,
     }
   })
 
   return rows.sort((a, b) => b.totalMargin - a.totalMargin)
+}
+
+// ---------------------------------------------------------------------------
+// Net cost shares — docs/SCHEMA.md §20. Each sold (serialized) item's share
+// of its own order's sale costs (salesOrders/{orderId}/costs — shipping,
+// courier, payment fees), split proportionally to that item's sale price
+// relative to the order's other serialized lines, shares always summing to
+// exactly that order's total cost. Never stored (CLAUDE.md rule 4) —
+// recomputed by marginBySku's caller every time the report runs, so a cost
+// entry added after the fact is picked up automatically next render.
+//
+// Bulk lines (no itemId) take no share and aren't counted toward the split
+// weight — net margin here is scoped to serialized items only, matching
+// every worked example in the brief (a torn-down phone's individually sold
+// parts), not the separate bulk/local-vs-export reports explicitly out of
+// scope for this change.
+// ---------------------------------------------------------------------------
+
+export interface OrderLineForCostShare {
+  itemId?: string
+  unitPrice: Cents
+  qty: number
+}
+
+export interface SalesOrderForCostShare {
+  orderId: string
+  lines: OrderLineForCostShare[]
+}
+
+export interface OrderCostForShare {
+  orderId: string
+  amountCAD: Cents
+}
+
+// Same floor-division-plus-remainder-to-largest-weight shape as
+// functions/src/lib/proportionalSplit.ts — duplicated rather than shared,
+// since the frontend bundle and the functions codebase are deployed
+// independently (see types.ts's Cents duplication note).
+function splitProportionally(totalCents: number, weights: number[]): number[] {
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0)
+  if (totalWeight === 0) {
+    return weights.map(() => 0)
+  }
+  const total = BigInt(totalCents)
+  const totalWeightBig = BigInt(totalWeight)
+  const shares = weights.map((w) => Number((total * BigInt(w)) / totalWeightBig))
+  const allocatedSoFar = shares.reduce((sum, s) => sum + s, 0)
+  const remainder = totalCents - allocatedSoFar
+
+  let highestIndex = 0
+  for (let i = 1; i < weights.length; i++) {
+    if (weights[i] > weights[highestIndex]) highestIndex = i
+  }
+  shares[highestIndex] += remainder
+  return shares
+}
+
+export function netCostSharesByItem(
+  orders: SalesOrderForCostShare[],
+  costs: OrderCostForShare[],
+): Map<string, Cents> {
+  const totalCostByOrder = new Map<string, number>()
+  for (const cost of costs) {
+    totalCostByOrder.set(cost.orderId, (totalCostByOrder.get(cost.orderId) ?? 0) + cost.amountCAD)
+  }
+
+  const shares = new Map<string, Cents>()
+  for (const order of orders) {
+    const totalCost = totalCostByOrder.get(order.orderId)
+    if (!totalCost) continue // no costs recorded for this order — nothing to split
+
+    const itemLines = order.lines.filter((line) => line.itemId != null)
+    if (itemLines.length === 0) continue
+
+    const weights = itemLines.map((line) => line.unitPrice * line.qty)
+    const splitShares = splitProportionally(totalCost, weights)
+    itemLines.forEach((line, i) => {
+      shares.set(line.itemId as string, cents(splitShares[i]))
+    })
+  }
+
+  return shares
 }
 
 // ---------------------------------------------------------------------------
