@@ -2,13 +2,13 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
-import type { BulkReceipt, Cents, PurchaseCurrency } from '../types'
+import PageHeader from '../components/PageHeader'
+import Money, { formatMoney } from '../components/Money'
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import type { BulkReceipt, BulkReceiptLine, Cents, PurchaseCurrency } from '../types'
 
 const CURRENCIES: readonly PurchaseCurrency[] = ['CAD', 'USD']
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
 
 function dollarsToCents(value: string): number {
   return Math.round(Number(value) * 100)
@@ -72,13 +72,13 @@ export default function ApplyShippingForm({
   if (result) {
     return (
       <div className="mx-auto max-w-lg p-4 sm:p-6">
-        <h2 className="page-title mb-2">Shipping applied</h2>
+        <PageHeader title="Shipping applied" />
         <p>
           {receipt.supplier} / {receipt.invoiceRef} landed costs updated.
         </p>
         {result.totalDiscrepancyCAD > 0 ? (
           <div className="banner-warning mt-3">
-            {formatCents(result.totalDiscrepancyCAD)} of shipping couldn't be absorbed — those units had already
+            {formatMoney(result.totalDiscrepancyCAD)} of shipping couldn't be absorbed — those units had already
             sold before this landed, and their recorded cost was left alone. See the receipt for the breakdown.
           </div>
         ) : (
@@ -91,14 +91,62 @@ export default function ApplyShippingForm({
     )
   }
 
+  const columns: DataListColumn<BulkReceiptLine>[] = [
+    { key: 'sku', header: 'SKU', cardTitle: true, cell: (l) => <span className="font-mono">{l.skuCode}</span> },
+    { key: 'qty', header: 'Qty', cell: (l) => l.qty },
+    { key: 'unitCost', header: 'Unit cost (CAD)', cell: (l) => <Money amount={l.unitCostCAD} size="sm" /> },
+    {
+      key: 'override',
+      header: 'Oversized override',
+      cell: (line) => {
+        const override = overrides[line.skuCode]
+        return (
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={override.oversized}
+                onChange={(e) => updateOverride(line.skuCode, { oversized: e.target.checked })}
+                className="checkbox"
+              />
+              Flat per-unit
+            </label>
+            {override.oversized && (
+              <div className="flex gap-1">
+                <select
+                  value={override.currency}
+                  onChange={(e) => updateOverride(line.skuCode, { currency: e.target.value as PurchaseCurrency })}
+                  className="select w-auto min-h-9 py-1 text-sm"
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={override.amount}
+                  onChange={(e) => updateOverride(line.skuCode, { amount: e.target.value })}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className="input min-h-9 w-24 py-1 text-sm"
+                  required={override.oversized}
+                />
+              </div>
+            )}
+          </div>
+        )
+      },
+    },
+  ]
+
   return (
     <div className="mx-auto max-w-2xl p-4 sm:p-6">
       <button onClick={onBack} className="text-muted mb-2">
         ← Back to pending receipts
       </button>
-      <h2 className="page-title mb-1">
-        Apply shipping — {receipt.supplier} / {receipt.invoiceRef}
-      </h2>
+      <PageHeader title="Apply shipping" subtitle={`${receipt.supplier} / ${receipt.invoiceRef}`} />
       <p className="text-muted mb-4">FX rate captured at receiving: {receipt.fxRate}</p>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -126,67 +174,7 @@ export default function ApplyShippingForm({
           />
         </div>
 
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>SKU</th>
-                <th>Qty</th>
-                <th>Unit cost (CAD)</th>
-                <th>Oversized override</th>
-              </tr>
-            </thead>
-            <tbody>
-              {receipt.lines.map((line) => {
-                const override = overrides[line.skuCode]
-                return (
-                  <tr key={line.skuCode}>
-                    <td className="font-mono text-sm">{line.skuCode}</td>
-                    <td>{line.qty}</td>
-                    <td className="num-md">{formatCents(line.unitCostCAD)}</td>
-                    <td>
-                      <label className="mb-1 flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={override.oversized}
-                          onChange={(e) => updateOverride(line.skuCode, { oversized: e.target.checked })}
-                          className="checkbox"
-                        />
-                        Flat per-unit
-                      </label>
-                      {override.oversized && (
-                        <div className="flex gap-1">
-                          <select
-                            value={override.currency}
-                            onChange={(e) =>
-                              updateOverride(line.skuCode, { currency: e.target.value as PurchaseCurrency })
-                            }
-                            className="select w-auto min-h-9 py-1 text-sm"
-                          >
-                            {CURRENCIES.map((c) => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            value={override.amount}
-                            onChange={(e) => updateOverride(line.skuCode, { amount: e.target.value })}
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            className="input min-h-9 w-24 py-1 text-sm"
-                            required={override.oversized}
-                          />
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataList items={receipt.lines} getRowKey={(l) => l.skuCode} columns={columns} emptyMessage="No lines." />
 
         {error && <p className="banner-danger">{error}</p>}
 

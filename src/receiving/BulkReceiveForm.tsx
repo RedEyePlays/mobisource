@@ -5,6 +5,7 @@ import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
 import { supplierSkuMapId } from './supplierSkuMapId'
 import { printBulkLabels } from '../printing/printClient'
+import PageHeader from '../components/PageHeader'
 import type { PurchaseCurrency, Sku, SupplierSkuMap } from '../types'
 
 const CURRENCIES: readonly PurchaseCurrency[] = ['CAD', 'USD']
@@ -166,7 +167,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="mx-auto max-w-2xl p-4 sm:p-6">
-      <h2 className="page-title mb-4">Receive a shipment</h2>
+      <PageHeader title="Receive a shipment" />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-3 md:grid md:grid-cols-3">
           <label className="field">

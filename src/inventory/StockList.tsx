@@ -3,14 +3,19 @@ import { collection, getDocs } from 'firebase/firestore'
 import type { Timestamp } from 'firebase/firestore'
 import { db } from '../firebase'
 import { printHarvestedLabel } from '../printing/printClient'
+import PageHeader from '../components/PageHeader'
+import Toolbar from '../components/Toolbar'
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import Money from '../components/Money'
+import { StockItemStatusBadge } from '../components/StatusBadge'
+import { modelLabel, partTypeLabel } from '../lib/labels'
 import type { BulkStock, Cents, Grade, Sku, StockItem, StockItemStatus } from '../types'
 
 const STATUSES: readonly StockItemStatus[] = ['inStock', 'reserved', 'sold', 'scrapped', 'returned']
 const GRADES: readonly Grade[] = ['A', 'B', 'C', 'N']
 
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
+type StockItemRow = StockItem & { id: string }
 
 function daysInStock(createdAt: Timestamp | undefined) {
   if (!createdAt?.toDate) return '—'
@@ -19,7 +24,7 @@ function daysInStock(createdAt: Timestamp | undefined) {
 }
 
 export default function StockList() {
-  const [items, setItems] = useState<StockItem[]>([])
+  const [items, setItems] = useState<StockItemRow[]>([])
   const [skusByCode, setSkusByCode] = useState<Record<string, Sku>>({})
   const [bulkStock, setBulkStock] = useState<BulkStock[]>([])
   const [loading, setLoading] = useState(true)
@@ -51,7 +56,7 @@ export default function StockList() {
         skuMap[d.id] = d.data() as Sku
       })
 
-      setItems(itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as StockItem))
+      setItems(itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as StockItemRow))
       setSkusByCode(skuMap)
       setBulkStock(bulkSnap.docs.map((d) => d.data() as BulkStock))
       setLoading(false)
@@ -63,11 +68,18 @@ export default function StockList() {
     }
   }, [refreshKey])
 
+  // Accessory SKUs (docs/SCHEMA.md §21) have no partType/model at all —
+  // stockItems never holds one (accessories are always bulk-tracked), but
+  // skusByCode spans the whole catalog, so these filter out here.
   const partTypes = useMemo(
-    () => [...new Set(Object.values(skusByCode).map((s) => s.partType))].sort(),
+    () =>
+      [...new Set(Object.values(skusByCode).map((s) => s.partType).filter((p): p is NonNullable<typeof p> => p != null))].sort(),
     [skusByCode],
   )
-  const models = useMemo(() => [...new Set(Object.values(skusByCode).map((s) => s.model))].sort(), [skusByCode])
+  const models = useMemo(
+    () => [...new Set(Object.values(skusByCode).map((s) => s.model).filter((m): m is string => m != null))].sort(),
+    [skusByCode],
+  )
 
   const filteredItems = items.filter((item) => {
     const sku = skusByCode[item.skuCode]
@@ -87,7 +99,7 @@ export default function StockList() {
   const bulkStockValue = bulkStock.reduce((sum, b) => sum + b.qtyOnHand * b.avgLandedCost, 0)
   const valueOnHand = stockItemsValue + bulkStockValue
 
-  async function handlePrint(item: StockItem) {
+  async function handlePrint(item: StockItemRow) {
     setPrintingId(item.id)
     setPrintStatus((s) => ({ ...s, [item.id]: undefined }))
     try {
@@ -101,21 +113,40 @@ export default function StockList() {
     }
   }
 
+  const columns: DataListColumn<StockItemRow>[] = [
+    {
+      key: 'sku',
+      header: 'Part',
+      cardTitle: true,
+      cell: (item) => {
+        const sku = skusByCode[item.skuCode]
+        return sku ? `${modelLabel(sku.model ?? '')} · ${partTypeLabel(sku.partType ?? '')}` : item.skuCode
+      },
+    },
+    { key: 'skuCode', header: 'SKU code', cardSubtitle: true, cell: (item) => <span className="font-mono">{item.skuCode}</span> },
+    { key: 'grade', header: 'Grade', cell: (item) => item.grade },
+    { key: 'status', header: 'Status', cell: (item) => <StockItemStatusBadge status={item.status} /> },
+    { key: 'cost', header: 'Allocated cost', cell: (item) => <Money amount={item.allocatedCost} size="sm" /> },
+    { key: 'days', header: 'Days in stock', cell: (item) => daysInStock(item.createdAt) },
+  ]
+
   return (
     <div className="p-4 sm:p-6">
-      <div className="page-header">
-        <h2 className="page-title">Stock</h2>
-        <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
-          Refresh
-        </button>
-      </div>
+      <PageHeader
+        title="Stock"
+        action={
+          <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
+            Refresh
+          </button>
+        }
+      />
 
       <div className="card mb-4 inline-block px-4 py-3">
         <p className="eyebrow">Value on hand</p>
-        <p className="num-hero">{formatCents(valueOnHand as Cents)}</p>
+        <Money amount={valueOnHand as Cents} size="hero" />
       </div>
 
-      <div className="mb-4 flex flex-wrap gap-2">
+      <Toolbar>
         <select value={skuFilter} onChange={(e) => setSkuFilter(e.target.value)} className="select w-auto">
           <option value="">All SKUs</option>
           {Object.keys(skusByCode)
@@ -134,7 +165,7 @@ export default function StockList() {
           <option value="">All part types</option>
           {partTypes.map((p) => (
             <option key={p} value={p}>
-              {p}
+              {partTypeLabel(p)}
             </option>
           ))}
         </select>
@@ -142,7 +173,7 @@ export default function StockList() {
           <option value="">All models</option>
           {models.map((m) => (
             <option key={m} value={m}>
-              {m}
+              {modelLabel(m)}
             </option>
           ))}
         </select>
@@ -166,55 +197,30 @@ export default function StockList() {
             </option>
           ))}
         </select>
-      </div>
+      </Toolbar>
 
-      {loading ? (
-        <div className="loading-state">
-          <span className="spinner" />
-          Loading…
-        </div>
-      ) : filteredItems.length === 0 ? (
-        <p className="text-muted">No stock items match these filters.</p>
-      ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>SKU</th>
-                <th>Grade</th>
-                <th>Status</th>
-                <th>Allocated cost</th>
-                <th>Days in stock</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredItems.map((item) => (
-                <tr key={item.id}>
-                  <td className="font-mono text-sm">{item.skuCode}</td>
-                  <td>{item.grade}</td>
-                  <td>{item.status}</td>
-                  <td className="num-md">{formatCents(item.allocatedCost)}</td>
-                  <td>{daysInStock(item.createdAt)}</td>
-                  <td>
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handlePrint(item)}
-                        disabled={printingId === item.id}
-                        className="btn-secondary btn-sm"
-                      >
-                        {printingId === item.id ? 'Printing…' : 'Print label'}
-                      </button>
-                      {printStatus[item.id] === 'ok' && <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>}
-                      {printStatus[item.id] === 'error' && <span className="text-danger text-xs">Failed</span>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataList
+        items={filteredItems}
+        getRowKey={(item) => item.id}
+        columns={columns}
+        loading={loading}
+        emptyMessage="No stock items match these filters."
+        actions={(item) => (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => handlePrint(item)}
+              disabled={printingId === item.id}
+              className="btn-secondary btn-sm"
+            >
+              {printingId === item.id ? 'Printing…' : 'Print label'}
+            </button>
+            {printStatus[item.id] === 'ok' && (
+              <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>
+            )}
+            {printStatus[item.id] === 'error' && <span className="text-danger text-xs">Failed</span>}
+          </div>
+        )}
+      />
     </div>
   )
 }

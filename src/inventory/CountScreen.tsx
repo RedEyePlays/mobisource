@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
+import PageHeader from '../components/PageHeader'
+import { skuLabel } from '../lib/labels'
 import type { Sku } from '../types'
 
 interface AdjustStockResult {
@@ -94,7 +96,7 @@ export default function CountScreen() {
 
   return (
     <div className="mx-auto max-w-lg p-4 sm:p-6">
-      <h2 className="page-title mb-4">Cycle count</h2>
+      <PageHeader title="Cycle count" />
 
       {!sku ? (
         <div className="card p-3">
@@ -113,10 +115,8 @@ export default function CountScreen() {
                 onClick={() => void pickSku(s)}
                 className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left"
               >
-                <div className="font-mono text-sm">{s.skuCode}</div>
-                <div className="text-muted text-xs">
-                  {s.partType} · {s.model} · {s.trackingMode}
-                </div>
+                <div className="text-sm font-semibold">{skuLabel(s)}</div>
+                <div className="text-muted font-mono text-xs">{s.skuCode}</div>
               </button>
             ))}
           </div>
@@ -126,7 +126,7 @@ export default function CountScreen() {
           <p className="section-title">Adjustment committed</p>
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">SKU</span>
-            <span className="font-mono text-sm">{sku.skuCode}</span>
+            <span className="text-sm font-semibold">{skuLabel(sku)}</span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Variance applied</span>
@@ -140,10 +140,8 @@ export default function CountScreen() {
         <div className="card mb-4 flex flex-col gap-4 p-4">
           <div>
             <p className="eyebrow">SKU</p>
-            <p className="font-mono text-base">{sku.skuCode}</p>
-            <p className="text-muted text-sm">
-              {sku.partType} · {sku.model} · {sku.trackingMode}
-            </p>
+            <p className="text-base font-semibold">{skuLabel(sku)}</p>
+            <p className="text-muted font-mono text-sm">{sku.skuCode}</p>
           </div>
 
           <div className="flex items-center justify-between">
