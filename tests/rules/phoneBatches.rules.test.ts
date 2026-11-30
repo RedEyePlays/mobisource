@@ -11,14 +11,15 @@ import { afterAll, afterEach, beforeAll, describe, it } from 'vitest'
 let testEnv: RulesTestEnvironment
 
 const BATCH_ID = 'batch1'
+// docs/SCHEMA.md §22: fxRate/totalPaid/totalCAD live on the sibling
+// phoneBatchCosts/{batchId} doc now, never here (moot for read access today
+// since the whole phoneBatches collection is already manager+ only, but
+// kept split for consistency and the no-cost-field-after-write test).
 const BATCH_DOC = {
   batchId: BATCH_ID,
   supplierId: 'supplier1',
   supplierName: 'Ali Wholesale',
   currency: 'CAD',
-  fxRate: null,
-  totalPaid: 100000,
-  totalCAD: 100000,
   phoneCount: 3,
   donorIds: ['donor1', 'donor2', 'donor3'],
   notes: '',
@@ -56,12 +57,30 @@ describe('phoneBatches rules', () => {
     await assertFails(getDoc(doc(db, `phoneBatches/${BATCH_ID}`)))
   })
 
-  it('allows a read from an authenticated staff client', async () => {
+  it('denies a read from a staff client — phone batches are manager+ only (docs/SCHEMA.md §22)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `phoneBatches/${BATCH_ID}`), BATCH_DOC)
+    })
+
+    const db = testEnv.authenticatedContext('staff1', { role: 'staff' }).firestore()
+    await assertFails(getDoc(doc(db, `phoneBatches/${BATCH_ID}`)))
+  })
+
+  it('denies a read from a legacy staff:true client (no role claim)', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), `phoneBatches/${BATCH_ID}`), BATCH_DOC)
     })
 
     const db = testEnv.authenticatedContext('staff1', { staff: true }).firestore()
+    await assertFails(getDoc(doc(db, `phoneBatches/${BATCH_ID}`)))
+  })
+
+  it('allows a read from an authenticated manager client', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `phoneBatches/${BATCH_ID}`), BATCH_DOC)
+    })
+
+    const db = testEnv.authenticatedContext('manager1', { role: 'manager' }).firestore()
     await assertSucceeds(getDoc(doc(db, `phoneBatches/${BATCH_ID}`)))
   })
 

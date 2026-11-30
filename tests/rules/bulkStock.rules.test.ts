@@ -11,10 +11,11 @@ import { afterAll, afterEach, beforeAll, describe, it } from 'vitest'
 let testEnv: RulesTestEnvironment
 
 const SKU_ID = 'MS-BATT-IP14P-N-AFT'
+// docs/SCHEMA.md §22: avgLandedCost lives on the sibling
+// bulkStockCosts/{skuCode} doc now, never here.
 const BULK_DOC = {
   skuCode: SKU_ID,
   qtyOnHand: 25,
-  avgLandedCost: 1500,
   lastReceivedAt: new Date('2026-08-31'),
   reorderPoint: 10,
 }
@@ -52,6 +53,15 @@ describe('bulkStock rules', () => {
   })
 
   it('allows a read from an authenticated staff client', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `bulkStock/${SKU_ID}`), BULK_DOC)
+    })
+
+    const db = testEnv.authenticatedContext('staff1', { role: 'staff' }).firestore()
+    await assertSucceeds(getDoc(doc(db, `bulkStock/${SKU_ID}`)))
+  })
+
+  it('allows a read from a legacy staff:true client (no role claim)', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), `bulkStock/${SKU_ID}`), BULK_DOC)
     })

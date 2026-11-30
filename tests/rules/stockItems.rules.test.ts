@@ -11,11 +11,12 @@ import { afterAll, afterEach, beforeAll, describe, it } from 'vitest'
 let testEnv: RulesTestEnvironment
 
 const ITEM_ID = 'item1'
+// docs/SCHEMA.md §22: allocatedCost lives on the sibling
+// stockItemCosts/{itemId} doc now, never here.
 const ITEM_DOC = {
   itemId: ITEM_ID,
   skuCode: 'MS-SCRN-IP14P-A-PULL',
   donorId: 'donor1',
-  allocatedCost: 16925,
   grade: 'A',
   status: 'inStock',
   location: '',
@@ -58,6 +59,15 @@ describe('stockItems rules', () => {
   })
 
   it('allows a read from an authenticated staff client', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `stockItems/${ITEM_ID}`), ITEM_DOC)
+    })
+
+    const db = testEnv.authenticatedContext('staff1', { role: 'staff' }).firestore()
+    await assertSucceeds(getDoc(doc(db, `stockItems/${ITEM_ID}`)))
+  })
+
+  it('allows a read from a legacy staff:true client (no role claim)', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), `stockItems/${ITEM_ID}`), ITEM_DOC)
     })

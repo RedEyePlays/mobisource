@@ -11,10 +11,13 @@ import { afterAll, afterEach, beforeAll, describe, it } from 'vitest'
 let testEnv: RulesTestEnvironment
 
 const ORDER_ID = 'order1'
+// docs/SCHEMA.md §22: lines[].unitCost lives on the sibling
+// salesOrderLineCosts/{orderId} doc now (a parallel array, same index as
+// lines[]), never here.
 const ORDER_DOC = {
   orderId: ORDER_ID,
   buyerId: 'buyer1',
-  lines: [{ skuCode: 'MS-SCRN-IP14P-A-PULL', itemId: 'item1', qty: 1, unitPrice: 20000, unitCost: 16925 }],
+  lines: [{ skuCode: 'MS-SCRN-IP14P-A-PULL', itemId: 'item1', qty: 1, unitPrice: 20000 }],
   subtotal: 20000,
   tax: 0,
   total: 20000,
@@ -55,6 +58,15 @@ describe('salesOrders rules', () => {
   })
 
   it('allows a read from an authenticated staff client', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `salesOrders/${ORDER_ID}`), ORDER_DOC)
+    })
+
+    const db = testEnv.authenticatedContext('staff1', { role: 'staff' }).firestore()
+    await assertSucceeds(getDoc(doc(db, `salesOrders/${ORDER_ID}`)))
+  })
+
+  it('allows a read from a legacy staff:true client (no role claim)', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), `salesOrders/${ORDER_ID}`), ORDER_DOC)
     })

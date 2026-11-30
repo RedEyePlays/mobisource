@@ -55,12 +55,21 @@ describe('salesOrders/{orderId}/costs rules', () => {
     await assertFails(getDoc(doc(db, `salesOrders/${ORDER_ID}/costs/${COST_ID}`)))
   })
 
-  it('allows a read from an authenticated staff client', async () => {
+  it('denies a read from a staff client — sale costs are manager+ only (docs/SCHEMA.md §22)', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), `salesOrders/${ORDER_ID}/costs/${COST_ID}`), COST_DOC)
     })
 
-    const db = testEnv.authenticatedContext('staff1', { staff: true }).firestore()
+    const db = testEnv.authenticatedContext('staff1', { role: 'staff' }).firestore()
+    await assertFails(getDoc(doc(db, `salesOrders/${ORDER_ID}/costs/${COST_ID}`)))
+  })
+
+  it('allows a read from an authenticated manager client', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `salesOrders/${ORDER_ID}/costs/${COST_ID}`), COST_DOC)
+    })
+
+    const db = testEnv.authenticatedContext('manager1', { role: 'manager' }).firestore()
     await assertSucceeds(getDoc(doc(db, `salesOrders/${ORDER_ID}/costs/${COST_ID}`)))
   })
 
@@ -69,14 +78,19 @@ describe('salesOrders/{orderId}/costs rules', () => {
     await assertFails(setDoc(doc(db, `salesOrders/${ORDER_ID}/costs/${COST_ID}`), COST_DOC))
   })
 
-  it('allows staff to read costs across every order via a collectionGroup query', async () => {
+  it('allows a manager to read costs across every order via a collectionGroup query', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), `salesOrders/${ORDER_ID}/costs/${COST_ID}`), COST_DOC)
       await setDoc(doc(ctx.firestore(), `salesOrders/order2/costs/cost2`), { ...COST_DOC, orderId: 'order2' })
     })
 
-    const db = testEnv.authenticatedContext('staff1', { staff: true }).firestore()
+    const db = testEnv.authenticatedContext('manager1', { role: 'manager' }).firestore()
     await assertSucceeds(getDocs(collectionGroup(db, 'costs')))
+  })
+
+  it('denies staff a collectionGroup query on costs', async () => {
+    const db = testEnv.authenticatedContext('staff1', { role: 'staff' }).firestore()
+    await assertFails(getDocs(collectionGroup(db, 'costs')))
   })
 
   it('denies a collectionGroup query on costs for a non-staff client', async () => {
