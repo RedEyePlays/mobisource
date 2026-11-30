@@ -38,12 +38,14 @@ async function seedSku() {
   })
 }
 
+// docs/SCHEMA.md §22: allocatedCost lives on the sibling stockItemCosts/{itemId}
+// doc now, never on stockItems itself.
 async function seedItem(id: string, overrides: Record<string, unknown> = {}) {
+  const { allocatedCost = 16925, ...stockItemOverrides } = overrides
   await db.collection('stockItems').doc(id).set({
     itemId: id,
     skuCode: SCRN,
     donorId: 'donor1',
-    allocatedCost: 16925,
     grade: 'A',
     status: 'inStock',
     location: '',
@@ -51,8 +53,9 @@ async function seedItem(id: string, overrides: Record<string, unknown> = {}) {
     soldPrice: null,
     soldDate: null,
     buyerId: '',
-    ...overrides,
+    ...stockItemOverrides,
   })
+  await db.collection('stockItemCosts').doc(id).set({ allocatedCost })
 }
 
 async function seedBulkSku() {
@@ -64,14 +67,16 @@ async function seedBulkSku() {
   })
 }
 
+// docs/SCHEMA.md §22: avgLandedCost lives on the sibling
+// bulkStockCosts/{skuCode} doc now, never on bulkStock itself.
 async function seedBulkStock(qtyOnHand: number, avgLandedCost = 1200) {
   await db.collection('bulkStock').doc(BATT).set({
     skuCode: BATT,
     qtyOnHand,
-    avgLandedCost,
     lastReceivedAt: new Date('2026-08-30'),
     reorderPoint: 0,
   })
+  await db.collection('bulkStockCosts').doc(BATT).set({ avgLandedCost })
 }
 
 async function seedBuyer(id: string, overrides: Record<string, unknown> = {}) {
@@ -134,7 +139,8 @@ describe('processReturn', () => {
 
     const item = (await db.collection('stockItems').doc('item1').get()).data()!
     expect(item.status).toBe('inStock')
-    expect(item.allocatedCost).toBe(16925) // unchanged — restocked at its original cost
+    const itemCosts = (await db.collection('stockItemCosts').doc('item1').get()).data()!
+    expect(itemCosts.allocatedCost).toBe(16925) // unchanged — restocked at its original cost
     expect(item.soldPrice).toBeNull()
 
     const creditNote = (await db.collection('creditNotes').doc(result.returnId).get()).data()!
@@ -200,7 +206,8 @@ describe('processReturn', () => {
     // 6 on hand @ 1200 blended with 2 returned @ their original cost (1200, unchanged
     // since receiving never happened again) => still 1200; qtyOnHand back to 8.
     expect(stock.qtyOnHand).toBe(8)
-    expect(stock.avgLandedCost).toBe(1200)
+    const stockCosts = (await db.collection('bulkStockCosts').doc(BATT).get()).data()!
+    expect(stockCosts.avgLandedCost).toBe(1200)
 
     const movements = (await db.collection('stockMovements').where('type', '==', 'return').get()).docs.map((d) =>
       d.data(),
@@ -219,7 +226,7 @@ describe('processReturn', () => {
 
     // A later receiving landed at a higher cost, moving the average — simulated
     // directly here since receiveBulkShipment isn't what's under test.
-    await db.collection('bulkStock').doc(BATT).update({ avgLandedCost: 1500 })
+    await db.collection('bulkStockCosts').doc(BATT).update({ avgLandedCost: 1500 })
 
     await processReturn(db, {
       orderId,
@@ -231,7 +238,8 @@ describe('processReturn', () => {
     // (1000, from the order line snapshot) — not the current 1500:
     // round((7*1500 + 2*1000) / 9) = round(12500 / 9) = 1389
     expect(stock.qtyOnHand).toBe(9)
-    expect(stock.avgLandedCost).toBe(1389)
+    const stockCosts = (await db.collection('bulkStockCosts').doc(BATT).get()).data()!
+    expect(stockCosts.avgLandedCost).toBe(1389)
   })
 
   it('writes off a bulk return without touching bulkStock', async () => {

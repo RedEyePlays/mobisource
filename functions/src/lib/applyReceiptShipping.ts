@@ -2,7 +2,7 @@ import type { Firestore } from 'firebase-admin/firestore'
 import { FieldValue } from 'firebase-admin/firestore'
 import { allocateShipping } from './allocateShipping.js'
 import { cents } from './types.js'
-import type { BulkReceipt, BulkStock, Cents, PurchaseCurrency } from './types.js'
+import type { BulkReceipt, BulkStock, BulkStockCosts, Cents, PurchaseCurrency } from './types.js'
 
 const CURRENCIES: readonly PurchaseCurrency[] = ['CAD', 'USD']
 
@@ -111,6 +111,8 @@ export async function applyReceiptShipping(
 
     const bulkStockRefs = receipt.lines.map((line) => db.collection('bulkStock').doc(line.skuCode))
     const bulkStockSnaps = await Promise.all(bulkStockRefs.map((ref) => tx.get(ref)))
+    const bulkStockCostsRefs = receipt.lines.map((line) => db.collection('bulkStockCosts').doc(line.skuCode))
+    const bulkStockCostsSnaps = await Promise.all(bulkStockCostsRefs.map((ref) => tx.get(ref)))
 
     const shippingTotalCAD = toCAD(shippingTotal, shippingCurrency, receipt.fxRate)
     const overrideCADByCode = new Map<string, Cents>()
@@ -138,19 +140,24 @@ export async function applyReceiptShipping(
       const landedCostCAD = cents(line.unitCostCAD + deltaPerUnitCAD)
 
       const existingBulkStock = bulkStockSnaps[i].exists ? (bulkStockSnaps[i].data() as BulkStock) : null
+      const existingBulkStockCosts = bulkStockCostsSnaps[i].exists
+        ? (bulkStockCostsSnaps[i].data() as BulkStockCosts)
+        : null
       const unitsCorrected = Math.min(line.qty, existingBulkStock?.qtyOnHand ?? 0)
       const discrepancyCAD = cents((line.qty - unitsCorrected) * deltaPerUnitCAD)
       totalDiscrepancyCAD += discrepancyCAD
 
-      if (existingBulkStock && unitsCorrected > 0) {
+      if (existingBulkStock && existingBulkStockCosts && unitsCorrected > 0) {
         const addedValue = unitsCorrected * deltaPerUnitCAD
         const newAvgLandedCost = cents(
           Math.round(
-            (existingBulkStock.qtyOnHand * existingBulkStock.avgLandedCost + addedValue) /
+            (existingBulkStock.qtyOnHand * existingBulkStockCosts.avgLandedCost + addedValue) /
               existingBulkStock.qtyOnHand,
           ),
         )
-        tx.update(bulkStockRefs[i], { avgLandedCost: newAvgLandedCost })
+        // docs/SCHEMA.md §22 — avgLandedCost lives on the sibling
+        // bulkStockCosts doc, never on bulkStock itself.
+        tx.update(bulkStockCostsRefs[i], { avgLandedCost: newAvgLandedCost })
       }
 
       const override = overrideByCode.get(line.skuCode)

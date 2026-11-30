@@ -9,17 +9,33 @@ import type { DiscountLine, LineOverrideInstruction, SaleDiscountInstruction } f
 import { cents, foreignCents } from './types.js'
 import type {
   BulkStock,
+  BulkStockCosts,
   Buyer,
+  Cents,
   ForeignCents,
   OrderDiscounts,
   OrderLine,
   OrderLineDiscount,
   PurchaseCurrency,
+  SalesConfig,
   SalesOrder,
+  SalesOrderLineCosts,
   Sku,
   StockItem,
+  StockItemCosts,
   TaxConfig,
 } from './types.js'
+import type { Role } from './roles.js'
+
+// docs/SCHEMA.md §22 — unitCost never lives on the public OrderLine
+// (salesOrders.lines[]) written to Firestore; it's carried through this
+// function's own pipeline so applyDiscounts can still enforce belowCost
+// and so the result can be written to the sibling salesOrderLineCosts doc,
+// then stripped before the order doc itself is written. The *returned*
+// CreateOrderResult still carries it on each line — the privacy boundary
+// for who may see that in an actual HTTP response is the onCall wrapper
+// (orders.ts), not this pure/transactional core function.
+type LineWithCost = OrderLine & { unitCost: Cents }
 
 // ---------------------------------------------------------------------------
 // Raw, untrusted shapes as they arrive from the client — unknown until
@@ -45,6 +61,18 @@ export interface CreateOrderInput {
   saleDiscount?: unknown
   /** The staff uid applying a discount — supplied by the onCall wrapper from the authenticated request, never trusted from the client directly. Required when lineOverrides or saleDiscount is given. */
   appliedBy?: unknown
+  /**
+   * The caller's resolved role — supplied by the onCall wrapper
+   * (orders.ts), via requireRole, never trusted from the client.
+   * docs/SCHEMA.md §22: a staff caller is held to the staff discount limit
+   * (config/sales.staffDiscountLimitPct) and can never price a line below
+   * its own cost; manager/owner bypass both. The UI only ever *warns*
+   * about either — this is the actual enforcement. Optional and defaults
+   * to the most permissive role (so every pre-existing direct call to
+   * this function, e.g. from tests unrelated to this check, is unaffected)
+   * — the onCall wrapper always supplies the real, verified role.
+   */
+  callerRole?: Role
 }
 
 export interface CreateOrderResult {
@@ -53,7 +81,7 @@ export interface CreateOrderResult {
   tax: SalesOrder['tax']
   taxRateBps: SalesOrder['taxRateBps']
   total: SalesOrder['total']
-  lines: OrderLine[]
+  lines: LineWithCost[]
   discounts: OrderDiscounts | null
   currency: PurchaseCurrency
   fxRate: number | null
@@ -214,6 +242,7 @@ export async function createOrder(
     lineOverrides: rawLineOverrides,
     saleDiscount: rawSaleDiscount,
     appliedBy,
+    callerRole = 'owner',
   }: CreateOrderInput,
 ): Promise<CreateOrderResult> {
   if (!buyerId) {
@@ -248,7 +277,11 @@ export async function createOrder(
     const buyer = buyerSnap.data() as Buyer
 
     const itemRefs = ids.map((id) => db.collection('stockItems').doc(id))
-    const itemSnaps = await Promise.all(itemRefs.map((ref) => tx.get(ref)))
+    const itemCostsRefs = ids.map((id) => db.collection('stockItemCosts').doc(id))
+    const [itemSnaps, itemCostsSnaps] = await Promise.all([
+      Promise.all(itemRefs.map((ref) => tx.get(ref))),
+      Promise.all(itemCostsRefs.map((ref) => tx.get(ref))),
+    ])
 
     const items = itemSnaps.map((snap, i) => {
       if (!snap.exists) {
@@ -258,13 +291,17 @@ export async function createOrder(
       if (item.status !== 'inStock') {
         throw new Error(`stockItem ${ids[i]} is '${item.status}', expected 'inStock'.`)
       }
-      return { ref: itemRefs[i], id: ids[i], ...item }
+      if (!itemCostsSnaps[i].exists) {
+        throw new Error(`stockItemCosts not found: ${ids[i]}`)
+      }
+      const allocatedCost = (itemCostsSnaps[i].data() as StockItemCosts).allocatedCost
+      return { ref: itemRefs[i], id: ids[i], allocatedCost, ...item }
     })
 
     const itemSkuRefs = items.map((item) => db.collection('skus').doc(item.skuCode))
     const itemSkuSnaps = await Promise.all(itemSkuRefs.map((ref) => tx.get(ref)))
 
-    const itemLines: OrderLine[] = items.map((item, i) => {
+    const itemLines: LineWithCost[] = items.map((item, i) => {
       if (!itemSkuSnaps[i].exists) {
         throw new Error(`SKU not found: ${item.skuCode}`)
       }
@@ -312,13 +349,16 @@ export async function createOrder(
     const bulkSkuSnaps = await Promise.all(bulkSkuRefs.map((ref) => tx.get(ref)))
     const bulkStockRefs = bulk.map((line) => db.collection('bulkStock').doc(line.skuCode))
     const bulkStockSnaps = await Promise.all(bulkStockRefs.map((ref) => tx.get(ref)))
+    const bulkStockCostsRefs = bulk.map((line) => db.collection('bulkStockCosts').doc(line.skuCode))
+    const bulkStockCostsSnaps = await Promise.all(bulkStockCostsRefs.map((ref) => tx.get(ref)))
 
-    const bulkLinesOut: OrderLine[] = bulk.map((line, i) => {
+    const bulkLinesOut: LineWithCost[] = bulk.map((line, i) => {
       if (!bulkSkuSnaps[i].exists) {
         throw new Error(`SKU not found: ${line.skuCode}`)
       }
       const sku = bulkSkuSnaps[i].data() as Sku
       const stock = bulkStockSnaps[i].exists ? (bulkStockSnaps[i].data() as BulkStock) : null
+      const stockCosts = bulkStockCostsSnaps[i].exists ? (bulkStockCostsSnaps[i].data() as BulkStockCosts) : null
       const qtyOnHand = stock?.qtyOnHand ?? 0
       if (qtyOnHand < line.qty) {
         throw new Error(`Not enough stock for ${line.skuCode}: have ${qtyOnHand}, need ${line.qty}.`)
@@ -329,7 +369,7 @@ export async function createOrder(
         qty: line.qty,
         listUnitPrice: unitPrice,
         unitPrice,
-        unitCost: stock!.avgLandedCost,
+        unitCost: stockCosts!.avgLandedCost,
       }
     })
 
@@ -344,7 +384,7 @@ export async function createOrder(
     // into two (applyDiscounts) rather than rejecting the whole sale; `lines`
     // itself is kept as the pre-split, one-per-requested-line array that the
     // override audit trail below still indexes into.
-    let finalLines: OrderLine[] = lines
+    let finalLines: LineWithCost[] = lines
     let orderDiscounts: OrderDiscounts | undefined
     if (lineOverrideRequests.length > 0 || saleDiscountRequest) {
       const overrideInstructions: LineOverrideInstruction[] = lineOverrideRequests.map((req) => {
@@ -407,6 +447,31 @@ export async function createOrder(
       }))
     }
 
+    // docs/SCHEMA.md §22 — server-authoritative, not a UI warning: a staff
+    // caller can never finish a sale with a line below its own cost, or
+    // discounted past config/sales.staffDiscountLimitPct off that line's
+    // list price, however the discount got there (override, sale discount,
+    // or both combined) — manager/owner are never checked. Runs even when
+    // no discount was requested at all, where it's a costless no-op (every
+    // line's unitPrice still equals its listUnitPrice).
+    if (callerRole === 'staff') {
+      const salesConfigSnap = await tx.get(db.collection('config').doc('sales'))
+      const staffDiscountLimitPct = salesConfigSnap.exists
+        ? (salesConfigSnap.data() as SalesConfig).staffDiscountLimitPct
+        : 0
+      for (const line of finalLines) {
+        if (line.unitPrice < line.unitCost) {
+          throw new Error(`${line.skuCode} is priced below cost — that requires a manager.`)
+        }
+        const pctOff = line.listUnitPrice > 0 ? ((line.listUnitPrice - line.unitPrice) / line.listUnitPrice) * 100 : 0
+        if (pctOff > staffDiscountLimitPct) {
+          throw new Error(
+            `${line.skuCode} is discounted ${pctOff.toFixed(1)}%, past the staff limit of ${staffDiscountLimitPct}% — that requires a manager.`,
+          )
+        }
+      }
+    }
+
     const subtotal = cents(finalLines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0))
 
     // A preview only — confirmOrder recomputes and freezes the real tax at
@@ -424,10 +489,16 @@ export async function createOrder(
     const { tax, appliedRateBps } = calculateTax({ subtotal, taxStatus: buyer.taxStatus ?? 'taxable', rateBps })
     const total = cents(subtotal + tax)
 
+    // docs/SCHEMA.md §22 — unitCost never reaches the public salesOrders
+    // doc; it's stripped here and written instead to the sibling
+    // salesOrderLineCosts doc, same transaction, same line order/length.
+    const publicLines: OrderLine[] = finalLines.map(({ unitCost, ...line }) => line)
+    const lineCosts: Cents[] = finalLines.map((line) => line.unitCost)
+
     const order: WithFieldValue<SalesOrder> = {
       orderId: orderRef.id,
       buyerId,
-      lines: finalLines,
+      lines: publicLines,
       subtotal,
       tax,
       taxRateBps: appliedRateBps,
@@ -444,6 +515,9 @@ export async function createOrder(
       subtotalOriginal,
     }
     tx.set(orderRef, order)
+
+    const orderLineCosts: WithFieldValue<SalesOrderLineCosts> = { lineCosts }
+    tx.set(db.collection('salesOrderLineCosts').doc(orderRef.id), orderLineCosts)
 
     for (const item of items) {
       tx.update(item.ref, { status: 'reserved' })

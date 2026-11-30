@@ -173,13 +173,17 @@ export interface Sku {
 }
 
 /** `donors/{donorId}` */
+/**
+ * `donors/{donorId}` — docs/SCHEMA.md §22: no cost field lives here
+ * anymore (moved to the sibling `donorCosts/{donorId}` doc, below) — a
+ * staff account needs this doc to find a donor to tear down, but must
+ * never browse what one cost. Written by the same transaction as its
+ * `donorCosts` sibling, always (intakeDonor.ts, receivePhoneBatch.ts).
+ */
 export interface Donor {
   model: string
   imei: string
   imeiBlankReason: string
-  purchaseCost: Cents
-  purchaseCurrency: PurchaseCurrency
-  fxRateUsed: number | null
   purchaseDate: Timestamp
   source: DonorSource
   /** docs/SCHEMA.md §3 — kept for old data; new intake fills it with the supplier's name, snapshotted from `supplierId`. */
@@ -191,10 +195,22 @@ export interface Donor {
   condition: DonorCondition
   status: DonorStatus
   teardownId: string
-  resoldPrice: Cents | null
-  resoldDate: Timestamp | null
   resoldBuyerId: string
   notes: string
+}
+
+/**
+ * `donorCosts/{donorId}` — docs/SCHEMA.md §22. Manager/owner only
+ * (firestore.rules); never read by anything a staff account can call.
+ * One writer, same transaction as the `donors` doc it sits beside
+ * (intakeDonor.ts, receivePhoneBatch.ts) — never written independently.
+ */
+export interface DonorCosts {
+  purchaseCost: Cents
+  purchaseCurrency: PurchaseCurrency
+  fxRateUsed: number | null
+  resoldPrice: Cents | null
+  resoldDate: Timestamp | null
 }
 
 /** docs/SCHEMA.md §19 `suppliers.contact`. */
@@ -213,7 +229,17 @@ export interface Supplier {
   active: boolean
 }
 
-/** One row of `phoneBatches` as seen from a `donors` query by `batchId` — not stored on the batch doc itself (docs/SCHEMA.md §19: one source of truth per number). */
+/**
+ * `phoneBatches/{batchId}` — a real stored doc, written by
+ * receivePhoneBatch.ts (the comment that used to live here calling this
+ * "not stored on the batch doc itself" was stale). docs/SCHEMA.md §22:
+ * fxRate/totalPaid/totalCAD moved to the sibling `phoneBatchCosts`
+ * doc — moot for *read* access today since the whole phoneBatches
+ * collection is already manager+ only (firestore.rules), but split
+ * anyway, both for consistency with every other cost-bearing collection
+ * and so a future staff-facing feature reading phoneBatches (there isn't
+ * one today) can't accidentally regain cost access just by existing.
+ */
 export interface PhoneBatch {
   batchId: string
   supplierId: string
@@ -222,24 +248,27 @@ export interface PhoneBatch {
   /** User-entered — the day of the deal, not the day it was typed in. */
   purchaseDate: Timestamp
   currency: PurchaseCurrency
-  /** Required (positive) when currency is 'USD'; null when currency is 'CAD'. */
-  fxRate: number | null
-  /** Batch total in the currency actually paid. */
-  totalPaid: Cents
-  /** Batch total in CAD — Σ this batch's donors' purchaseCost, asserted equal at write time. */
-  totalCAD: Cents
   phoneCount: number
   donorIds: string[]
   notes: string
   createdAt: Timestamp
 }
 
-/** `stockItems/{itemId}` */
+/** `phoneBatchCosts/{batchId}` — docs/SCHEMA.md §22. One writer, same transaction as the `phoneBatches` doc (receivePhoneBatch.ts). */
+export interface PhoneBatchCosts {
+  /** Required (positive) when currency is 'USD'; null when currency is 'CAD'. */
+  fxRate: number | null
+  /** Batch total in the currency actually paid. */
+  totalPaid: Cents
+  /** Batch total in CAD — Σ this batch's donors' purchaseCost, asserted equal at write time. */
+  totalCAD: Cents
+}
+
+/** `stockItems/{itemId}` — docs/SCHEMA.md §22: allocatedCost moved to the sibling `stockItemCosts/{itemId}` doc (brief's own example). soldPrice/soldDate stay here — that's revenue a staff account legitimately sees on its own just-completed sale, not a cost. */
 export interface StockItem {
   itemId: string
   skuCode: string
   donorId: string | null
-  allocatedCost: Cents
   /** The SKU's grade (Grade) — not the donor's condition (DonorCondition). */
   grade: Grade
   status: StockItemStatus
@@ -250,13 +279,22 @@ export interface StockItem {
   buyerId: string
 }
 
-/** `bulkStock/{skuCode}` */
+/** `stockItemCosts/{itemId}` — docs/SCHEMA.md §22. One writer, same transaction as the `stockItems` doc (teardown.ts). */
+export interface StockItemCosts {
+  allocatedCost: Cents
+}
+
+/** `bulkStock/{skuCode}` — docs/SCHEMA.md §22: avgLandedCost moved to the sibling `bulkStockCosts/{skuCode}` doc. */
 export interface BulkStock {
   skuCode: string
   qtyOnHand: number
-  avgLandedCost: Cents
   lastReceivedAt: Timestamp
   reorderPoint: number
+}
+
+/** `bulkStockCosts/{skuCode}` — docs/SCHEMA.md §22. One writer per write path, same transaction as the `bulkStock` doc it sits beside (receiving.ts, processReturn.ts). */
+export interface BulkStockCosts {
+  avgLandedCost: Cents
 }
 
 /** One row of `teardowns.allocations` — sellable parts only. */
@@ -279,16 +317,20 @@ export interface TeardownNotHarvestedEntry {
   reason: string
 }
 
-/** `teardowns/{teardownId}` */
+/** `teardowns/{teardownId}` — docs/SCHEMA.md §22: donorCost/allocations/costCheck moved to the sibling `teardownCosts/{teardownId}` doc — "Teardown: no allocated costs shown" to staff. */
 export interface Teardown {
   teardownId: string
   donorId: string
   performedAt: Timestamp
-  donorCost: Cents
-  allocations: TeardownAllocation[]
   itemsCreated: string[]
   scrapped: TeardownScrappedEntry[]
   notHarvested: TeardownNotHarvestedEntry[]
+}
+
+/** `teardownCosts/{teardownId}` — docs/SCHEMA.md §22. One writer, same transaction as the `teardowns` doc (teardown.ts). */
+export interface TeardownCosts {
+  donorCost: Cents
+  allocations: TeardownAllocation[]
   costCheck: Cents
 }
 
@@ -324,7 +366,14 @@ export interface Buyer {
   country: string
 }
 
-/** One row of `salesOrders.lines`. `itemId` is set for a serialized line, omitted for a bulk line. */
+/**
+ * One row of `salesOrders.lines`. `itemId` is set for a serialized line,
+ * omitted for a bulk line. docs/SCHEMA.md §22: `unitCost` no longer lives
+ * here — it's on the sibling `salesOrderLineCosts/{orderId}.lineCosts[]`,
+ * a parallel array at the same index as this one, since this is
+ * MobiSource's own cost basis, never something the buyer paid or staff
+ * needs for selling/reprinting.
+ */
 export interface OrderLine {
   skuCode: string
   itemId?: string
@@ -333,9 +382,18 @@ export interface OrderLine {
   listUnitPrice: Cents
   /** The final per-unit price actually charged, after any line override and/or sale discount — this, not listUnitPrice, is what soldPrice/the ledger/margins/Donor ROI read. No separate discount amount is stored anywhere downstream of this. */
   unitPrice: Cents
-  unitCost: Cents
   /** docs/SCHEMA.md §20 — the entered USD price for this line (a USD order is serialized-only, so qty is always 1 and this is also the line total). Omitted for a CAD order. unitPrice above is still the authoritative CAD figure every report reads; this is never derived from it. */
   unitPriceOriginal?: ForeignCents
+}
+
+/**
+ * `salesOrderLineCosts/{orderId}` — docs/SCHEMA.md §22. `lineCosts[i]` is
+ * line `i`'s unitCost, same index and length as the matching
+ * `salesOrders/{orderId}.lines[]` — always written by the same
+ * transaction, in the same order (createOrder.ts, confirmOrder.ts).
+ */
+export interface SalesOrderLineCosts {
+  lineCosts: Cents[]
 }
 
 /** docs/SCHEMA.md §21 — one line's price override, as instructed by the client and recorded on the order. */
@@ -510,6 +568,19 @@ export interface TaxRateEntry {
 /** `config/tax` — dated so a rate change never moves the tax already charged on a past order (see calculateTax.ts / SalesOrder.taxRateBps). */
 export interface TaxConfig {
   rates: TaxRateEntry[]
+}
+
+/**
+ * `config/sales` — docs/SCHEMA.md §22. Read by createOrder.ts whenever the
+ * caller's role is 'staff' to enforce the server-side discount ceiling
+ * ("Discount up to the staff limit... past the limit, or below cost" is
+ * manager+). `defaultUsdCadRate` only ever pre-fills a USD order form —
+ * never applied automatically, always re-entered/confirmed at confirm time
+ * like every other fxRate in this app.
+ */
+export interface SalesConfig {
+  staffDiscountLimitPct: number
+  defaultUsdCadRate: number | null
 }
 
 /** `config/business` — shown on invoices (docs/SCHEMA.md §11). */

@@ -48,12 +48,15 @@ async function seedSku() {
   })
 }
 
+// docs/SCHEMA.md §22: allocatedCost lives on the sibling stockItemCosts/{itemId}
+// doc now, never on stockItems itself — split here so callers can still pass
+// { allocatedCost: ... } in overrides exactly as before.
 async function seedItem(id: string, overrides: Record<string, unknown> = {}) {
+  const { allocatedCost = 16925, ...stockItemOverrides } = overrides
   await db.collection('stockItems').doc(id).set({
     itemId: id,
     skuCode: SCRN,
     donorId: 'donor1',
-    allocatedCost: 16925,
     grade: 'A',
     status: 'inStock',
     location: '',
@@ -61,8 +64,9 @@ async function seedItem(id: string, overrides: Record<string, unknown> = {}) {
     soldPrice: null,
     soldDate: null,
     buyerId: '',
-    ...overrides,
+    ...stockItemOverrides,
   })
+  await db.collection('stockItemCosts').doc(id).set({ allocatedCost })
 }
 
 async function seedBuyer(id: string, overrides: Record<string, unknown> = {}) {
@@ -89,15 +93,17 @@ async function seedBulkSku() {
   })
 }
 
+// docs/SCHEMA.md §22: avgLandedCost lives on the sibling
+// bulkStockCosts/{skuCode} doc now, never on bulkStock itself.
 async function seedBulkStock(qtyOnHand: number, avgLandedCost = 1200, overrides: Record<string, unknown> = {}) {
   await db.collection('bulkStock').doc(BATT).set({
     skuCode: BATT,
     qtyOnHand,
-    avgLandedCost,
     lastReceivedAt: new Date('2026-08-30'),
     reorderPoint: 0,
     ...overrides,
   })
+  await db.collection('bulkStockCosts').doc(BATT).set({ avgLandedCost })
 }
 
 async function countDocs(collection: string) {
@@ -333,7 +339,8 @@ describe('confirmOrder', () => {
     const stock = (await db.collection('bulkStock').doc(BATT).get()).data()!
     expect(stock.qtyOnHand).toBe(44)
     // avgLandedCost and reorderPoint are untouched by a sale — only qtyOnHand moves
-    expect(stock.avgLandedCost).toBe(1200)
+    const stockCosts = (await db.collection('bulkStockCosts').doc(BATT).get()).data()!
+    expect(stockCosts.avgLandedCost).toBe(1200)
 
     const movements = (await db.collection('stockMovements').where('ref', '==', orderId).get()).docs.map((d) =>
       d.data(),

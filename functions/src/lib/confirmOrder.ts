@@ -14,6 +14,7 @@ import type {
   PaymentMethod,
   PurchaseCurrency,
   SalesOrder,
+  SalesOrderLineCosts,
   StockItem,
   StockMovement,
   TaxConfig,
@@ -171,6 +172,17 @@ export async function confirmOrder(
     if (order.status !== 'quoted') {
       throw new Error(`Order status is '${order.status}', expected 'quoted'.`)
     }
+
+    // docs/SCHEMA.md §22 — unitCost lives here, not on order.lines[] itself;
+    // a parallel array, same index/order as order.lines, written by
+    // createOrder and never reordered since.
+    const lineCostsRef = db.collection('salesOrderLineCosts').doc(orderId)
+    const lineCostsSnap = await tx.get(lineCostsRef)
+    if (!lineCostsSnap.exists) {
+      throw new Error(`salesOrderLineCosts not found: ${orderId}`)
+    }
+    const lineCosts = (lineCostsSnap.data() as SalesOrderLineCosts).lineCosts
+
     const currency: PurchaseCurrency = order.currency ?? 'CAD'
     const confirmFxRate = parseConfirmFxRate(fxRate, currency)
 
@@ -239,8 +251,13 @@ export async function confirmOrder(
       total,
     )
 
-    const itemLines = lines.filter((line) => line.itemId != null)
-    const bulkLines = lines.filter((line) => line.itemId == null)
+    // Indexes carried alongside each filtered line so lineCosts[i] (a
+    // parallel array over the *full*, unfiltered `lines`) can still be
+    // looked up correctly after filtering by kind.
+    const itemLineEntries = lines.map((line, i) => ({ line, i })).filter(({ line }) => line.itemId != null)
+    const bulkLineEntries = lines.map((line, i) => ({ line, i })).filter(({ line }) => line.itemId == null)
+    const itemLines = itemLineEntries.map(({ line }) => line)
+    const bulkLines = bulkLineEntries.map(({ line }) => line)
 
     const itemRefs = itemLines.map((line) => db.collection('stockItems').doc(line.itemId as string))
     const itemSnaps = await Promise.all(itemRefs.map((ref) => tx.get(ref)))
@@ -301,7 +318,7 @@ export async function confirmOrder(
         skuCode: line.skuCode,
         itemId: line.itemId as string,
         qty: -1,
-        unitCost: line.unitCost,
+        unitCost: lineCosts[itemLineEntries[i].i],
         ref: orderId,
         brand: 'mobisource',
         note: '',
@@ -316,7 +333,7 @@ export async function confirmOrder(
       tx.update(ref, { qtyOnHand: newQtyOnHand[i] })
     })
 
-    bulkLines.forEach((line) => {
+    bulkLines.forEach((line, i) => {
       const movementRef = db.collection('stockMovements').doc()
       const movement: WithFieldValue<StockMovement> = {
         movementId: movementRef.id,
@@ -325,7 +342,7 @@ export async function confirmOrder(
         skuCode: line.skuCode,
         itemId: '',
         qty: -line.qty,
-        unitCost: line.unitCost,
+        unitCost: lineCosts[bulkLineEntries[i].i],
         ref: orderId,
         brand: 'mobisource',
         note: '',

@@ -7,17 +7,21 @@ import type {
   Cents,
   Donor,
   DonorCondition,
+  DonorCosts,
   DonorSource,
   PhoneBatch,
+  PhoneBatchCosts,
   PurchaseCurrency,
   StockMovement,
   Supplier,
 } from './types.js'
 
-// 1 batch doc + 2 writes per phone (donor + receive movement) must stay
-// under Firestore's 500-write transaction limit: 1 + 2*200 = 401, with
-// headroom to spare.
-export const MAX_PHONES_PER_BATCH = 200
+// 2 batch docs (phoneBatches + phoneBatchCosts) + 3 writes per phone
+// (donor + donorCosts + receive movement) must stay under Firestore's
+// 500-write transaction limit: 2 + 3*150 = 452, with headroom to spare.
+// (Was 2 writes/phone and 200 phones before docs/SCHEMA.md §22 split
+// purchaseCost/fxRate/totalPaid/totalCAD into sibling cost docs.)
+export const MAX_PHONES_PER_BATCH = 150
 
 const CONDITIONS: readonly DonorCondition[] = ['A', 'B', 'C', 'D']
 const SOURCES: readonly DonorSource[] = ['local', 'china', 'trade-in']
@@ -189,6 +193,7 @@ export async function receivePhoneBatch(
   const input = parseInput(rawInput)
 
   const batchRef = db.collection('phoneBatches').doc()
+  const batchCostsRef = db.collection('phoneBatchCosts').doc(batchRef.id)
   const donorRefs = input.phones.map(() => db.collection('donors').doc())
   const movementRefs = input.phones.map(() => db.collection('stockMovements').doc())
   const nonBlankImeis = input.phones.map((p) => p.imei).filter((imei) => imei !== '')
@@ -248,9 +253,6 @@ export async function receivePhoneBatch(
         model: phone.model,
         imei: phone.imei,
         imeiBlankReason: phone.imeiBlankReason,
-        purchaseCost: phoneCostsCAD[i],
-        purchaseCurrency: input.currency,
-        fxRateUsed: input.fxRate,
         purchaseDate: Timestamp.fromDate(input.purchaseDate),
         source: input.source,
         supplierRef: supplier.name,
@@ -259,12 +261,20 @@ export async function receivePhoneBatch(
         condition: phone.condition,
         status: 'intact',
         teardownId: '',
-        resoldPrice: null,
-        resoldDate: null,
         resoldBuyerId: '',
         notes: phone.notes,
       }
       tx.set(donorRefs[i], donor)
+
+      // docs/SCHEMA.md §22 — same split as intakeDonor.ts.
+      const donorCosts: WithFieldValue<DonorCosts> = {
+        purchaseCost: phoneCostsCAD[i],
+        purchaseCurrency: input.currency,
+        fxRateUsed: input.fxRate,
+        resoldPrice: null,
+        resoldDate: null,
+      }
+      tx.set(db.collection('donorCosts').doc(donorRefs[i].id), donorCosts)
 
       const movement: WithFieldValue<StockMovement> = {
         movementId: movementRefs[i].id,
@@ -287,15 +297,21 @@ export async function receivePhoneBatch(
       supplierName: supplier.name,
       purchaseDate: Timestamp.fromDate(input.purchaseDate),
       currency: input.currency,
-      fxRate: input.fxRate,
-      totalPaid: input.totalPaidCents,
-      totalCAD,
       phoneCount: input.phones.length,
       donorIds,
       notes: input.notes,
       createdAt: FieldValue.serverTimestamp(),
     }
     tx.set(batchRef, batch)
+
+    // docs/SCHEMA.md §22 — fxRate/totalPaid/totalCAD live here, same
+    // transaction, never on the public phoneBatches doc above.
+    const batchCosts: WithFieldValue<PhoneBatchCosts> = {
+      fxRate: input.fxRate,
+      totalPaid: input.totalPaidCents,
+      totalCAD,
+    }
+    tx.set(batchCostsRef, batchCosts)
 
     return { batchId: batchRef.id, donorIds, phoneCostsCAD, imeiWarnings }
   })

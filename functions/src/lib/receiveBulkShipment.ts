@@ -7,6 +7,7 @@ import type {
   BulkReceipt,
   BulkReceiptLine,
   BulkStock,
+  BulkStockCosts,
   Cents,
   PurchaseCurrency,
   Sku,
@@ -185,6 +186,8 @@ export async function receiveBulkShipment(
     const skuSnaps = await Promise.all(skuRefs.map((ref) => tx.get(ref)))
     const bulkStockRefs = lines.map((line) => db.collection('bulkStock').doc(line.skuCode))
     const bulkStockSnaps = await Promise.all(bulkStockRefs.map((ref) => tx.get(ref)))
+    const bulkStockCostsRefs = lines.map((line) => db.collection('bulkStockCosts').doc(line.skuCode))
+    const bulkStockCostsSnaps = await Promise.all(bulkStockCostsRefs.map((ref) => tx.get(ref)))
 
     skuSnaps.forEach((snap, i) => {
       if (!snap.exists) {
@@ -257,11 +260,14 @@ export async function receiveBulkShipment(
       tx.set(mapRef, mapping)
 
       const existingBulkStock = bulkStockSnaps[i].exists ? (bulkStockSnaps[i].data() as BulkStock) : null
+      const existingBulkStockCosts = bulkStockCostsSnaps[i].exists
+        ? (bulkStockCostsSnaps[i].data() as BulkStockCosts)
+        : null
       const newQtyOnHand = (existingBulkStock?.qtyOnHand ?? 0) + line.qty
-      const newAvgLandedCost = existingBulkStock
+      const newAvgLandedCost = existingBulkStock && existingBulkStockCosts
         ? cents(
             Math.round(
-              (existingBulkStock.qtyOnHand * existingBulkStock.avgLandedCost + line.qty * landedCostCAD) /
+              (existingBulkStock.qtyOnHand * existingBulkStockCosts.avgLandedCost + line.qty * landedCostCAD) /
                 newQtyOnHand,
             ),
           )
@@ -269,11 +275,15 @@ export async function receiveBulkShipment(
       const bulkStock: WithFieldValue<BulkStock> = {
         skuCode: line.skuCode,
         qtyOnHand: newQtyOnHand,
-        avgLandedCost: newAvgLandedCost,
         lastReceivedAt: FieldValue.serverTimestamp(),
         reorderPoint: existingBulkStock?.reorderPoint ?? 0,
       }
       tx.set(bulkStockRefs[i], bulkStock)
+
+      // docs/SCHEMA.md §22 — avgLandedCost lives here, same transaction,
+      // never on the public bulkStock doc above.
+      const bulkStockCosts: WithFieldValue<BulkStockCosts> = { avgLandedCost: newAvgLandedCost }
+      tx.set(bulkStockCostsRefs[i], bulkStockCosts)
 
       const movementRef = db.collection('stockMovements').doc()
       const movement: WithFieldValue<StockMovement> = {

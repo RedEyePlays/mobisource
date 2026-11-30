@@ -1,6 +1,6 @@
 import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { FieldValue } from 'firebase-admin/firestore'
-import type { SalesOrder, StockItem, StockMovement } from './types.js'
+import type { SalesOrder, SalesOrderLineCosts, StockItem, StockMovement } from './types.js'
 
 export interface CancelOrderInput {
   orderId: string
@@ -43,9 +43,25 @@ export async function cancelOrder(
       throw new Error(`Order status is '${order.status}', expected 'quoted'.`)
     }
 
-    const itemLines = order.lines.filter((line) => line.itemId != null)
+    // Indexes (not just filtered entries) — lineCosts below is a parallel
+    // array over the *full* order.lines, same order/length (docs/SCHEMA.md
+    // §22), so a filtered line's own unitCost is looked up by its original
+    // index, not its position in this filtered array.
+    const itemLineIndexes = order.lines
+      .map((line, i) => ({ line, i }))
+      .filter(({ line }) => line.itemId != null)
+    const itemLines = itemLineIndexes.map(({ line }) => line)
     const itemRefs = itemLines.map((line) => db.collection('stockItems').doc(line.itemId as string))
-    const itemSnaps = await Promise.all(itemRefs.map((ref) => tx.get(ref)))
+
+    const lineCostsRef = db.collection('salesOrderLineCosts').doc(orderId)
+    const [itemSnaps, lineCostsSnap] = await Promise.all([
+      Promise.all(itemRefs.map((ref) => tx.get(ref))),
+      tx.get(lineCostsRef),
+    ])
+    if (!lineCostsSnap.exists) {
+      throw new Error(`salesOrderLineCosts not found: ${orderId}`)
+    }
+    const lineCosts = (lineCostsSnap.data() as SalesOrderLineCosts).lineCosts
 
     itemSnaps.forEach((snap, i) => {
       const line = itemLines[i]
@@ -69,7 +85,7 @@ export async function cancelOrder(
         skuCode: line.skuCode,
         itemId: line.itemId as string,
         qty: 1,
-        unitCost: line.unitCost,
+        unitCost: lineCosts[itemLineIndexes[i].i],
         ref: orderId,
         brand: 'mobisource',
         note,

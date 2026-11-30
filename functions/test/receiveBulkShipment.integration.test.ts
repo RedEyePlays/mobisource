@@ -77,7 +77,8 @@ describe('receiveBulkShipment', () => {
 
     const scrnStock = (await db.collection('bulkStock').doc(SCRN_AFT).get()).data()!
     expect(scrnStock.qtyOnHand).toBe(10)
-    expect(scrnStock.avgLandedCost).toBe(7650)
+    const scrnStockCosts = (await db.collection('bulkStockCosts').doc(SCRN_AFT).get()).data()!
+    expect(scrnStockCosts.avgLandedCost).toBe(7650)
 
     const movements = (await db.collection('stockMovements').where('ref', '==', result.receiptId).get()).docs.map(
       (d) => d.data(),
@@ -90,8 +91,9 @@ describe('receiveBulkShipment', () => {
   it('blends into existing bulkStock with a qty-weighted average', async () => {
     await seedSku(SCRN_AFT)
     await db.collection('bulkStock').doc(SCRN_AFT).set({
-      skuCode: SCRN_AFT, qtyOnHand: 10, avgLandedCost: 6000, lastReceivedAt: new Date('2026-08-01'), reorderPoint: 5,
+      skuCode: SCRN_AFT, qtyOnHand: 10, lastReceivedAt: new Date('2026-08-01'), reorderPoint: 5,
     })
+    await db.collection('bulkStockCosts').doc(SCRN_AFT).set({ avgLandedCost: 6000 })
 
     await receiveBulkShipment(db, {
       supplier: 'Acme Parts',
@@ -104,7 +106,8 @@ describe('receiveBulkShipment', () => {
     // (10*6000 + 10*8000) / 20 = 7000
     const stock = (await db.collection('bulkStock').doc(SCRN_AFT).get()).data()!
     expect(stock.qtyOnHand).toBe(20)
-    expect(stock.avgLandedCost).toBe(7000)
+    const stockCosts = (await db.collection('bulkStockCosts').doc(SCRN_AFT).get()).data()!
+    expect(stockCosts.avgLandedCost).toBe(7000)
     // reorderPoint carries over from the existing doc, receiving never touches it.
     expect(stock.reorderPoint).toBe(5)
   })
@@ -126,8 +129,8 @@ describe('receiveBulkShipment', () => {
     expect(receipt.lines[0].shippingAllocatedCAD).toBe(0)
     expect(receipt.lines[0].landedCostCAD).toBe(7000) // 5000 * 1.4, no shipping yet
 
-    const stock = (await db.collection('bulkStock').doc(SCRN_AFT).get()).data()!
-    expect(stock.avgLandedCost).toBe(7000)
+    const stockCosts = (await db.collection('bulkStockCosts').doc(SCRN_AFT).get()).data()!
+    expect(stockCosts.avgLandedCost).toBe(7000)
   })
 
   it('gives an oversized line its flat per-unit shipping override, spreading the rest across other lines', async () => {
@@ -289,7 +292,8 @@ describe('receiveBulkShipment', () => {
 
     const stock = (await db.collection('bulkStock').doc(CABLE).get()).data()!
     expect(stock.qtyOnHand).toBe(50)
-    expect(stock.avgLandedCost).toBe(405)
+    const stockCosts = (await db.collection('bulkStockCosts').doc(CABLE).get()).data()!
+    expect(stockCosts.avgLandedCost).toBe(405)
 
     const movements = (await db.collection('stockMovements').where('skuCode', '==', CABLE).get()).docs.map((d) =>
       d.data(),

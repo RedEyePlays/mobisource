@@ -59,26 +59,32 @@ async function seedCatalog() {
   })
 }
 
+// docs/SCHEMA.md §22: purchaseCost/purchaseCurrency/fxRateUsed/resoldPrice/
+// resoldDate live on the sibling donorCosts/{donorId} doc now, never here.
 async function seedIntactDonor(id: string, overrides: Record<string, unknown> = {}) {
+  const {
+    purchaseCost = 40000,
+    purchaseCurrency = 'CAD',
+    fxRateUsed = null,
+    resoldPrice = null,
+    resoldDate = null,
+    ...donorOverrides
+  } = overrides
   await db.collection('donors').doc(id).set({
     model: MODEL,
     imei: '011112223334445',
     imeiBlankReason: '',
-    purchaseCost: 40000,
-    purchaseCurrency: 'CAD',
-    fxRateUsed: null,
     purchaseDate: new Date('2026-08-01'),
     source: 'local',
     supplierRef: '',
     condition: 'A',
     status: 'intact',
     teardownId: '',
-    resoldPrice: null,
-    resoldDate: null,
     resoldBuyerId: '',
     notes: '',
-    ...overrides,
+    ...donorOverrides,
   })
+  await db.collection('donorCosts').doc(id).set({ purchaseCost, purchaseCurrency, fxRateUsed, resoldPrice, resoldDate })
 }
 
 async function countDocs(collection: string) {
@@ -106,12 +112,13 @@ describe('teardownDonor', () => {
     const teardownSnap = await db.collection('teardowns').doc(result.teardownId).get()
     const teardown = teardownSnap.data()!
     expect(teardown.donorId).toBe('donor1')
-    expect(teardown.donorCost).toBe(40000)
-    expect(teardown.allocations).toHaveLength(2)
+    const teardownCosts = (await db.collection('teardownCosts').doc(result.teardownId).get()).data()!
+    expect(teardownCosts.donorCost).toBe(40000)
+    expect(teardownCosts.allocations).toHaveLength(2)
     expect(
-      teardown.allocations.reduce((sum: number, a: { allocatedCost: number }) => sum + a.allocatedCost, 0),
+      teardownCosts.allocations.reduce((sum: number, a: { allocatedCost: number }) => sum + a.allocatedCost, 0),
     ).toBe(40000)
-    expect(teardown.costCheck).toBe(40000)
+    expect(teardownCosts.costCheck).toBe(40000)
     expect(teardown.scrapped).toEqual([{ partType: 'BATT', reason: 'swollen' }])
     expect(teardown.notHarvested).toEqual([{ partType: 'CAMR', reason: '' }])
 
@@ -125,9 +132,11 @@ describe('teardownDonor', () => {
     const scrn = items.find((i) => i.skuCode === SCRN)!
     const batt = items.find((i) => i.skuCode === BATT)!
     expect(scrn.status).toBe('inStock')
-    expect(scrn.allocatedCost).toBeGreaterThan(0)
+    const scrnCosts = (await db.collection('stockItemCosts').doc(scrn.itemId).get()).data()!
+    expect(scrnCosts.allocatedCost).toBeGreaterThan(0)
     expect(batt.status).toBe('scrapped')
-    expect(batt.allocatedCost).toBe(0)
+    const battCosts = (await db.collection('stockItemCosts').doc(batt.itemId).get()).data()!
+    expect(battCosts.allocatedCost).toBe(0)
 
     const movementsSnap = await db.collection('stockMovements').where('ref', '==', 'donor1').get()
     const movements = movementsSnap.docs.map((d) => d.data())
@@ -172,18 +181,20 @@ describe('teardownDonor', () => {
 
     const itemsBefore = await db.collection('stockItems').where('donorId', '==', 'donor3').get()
     const scrnItemBefore = itemsBefore.docs.map((d) => d.data()).find((i) => i.skuCode === SCRN)!
-    const teardownBefore = (await db.collection('teardowns').doc(result.teardownId).get()).data()!
+    const scrnCostsBefore = (await db.collection('stockItemCosts').doc(scrnItemBefore.itemId).get()).data()!
+    const teardownCostsBefore = (await db.collection('teardownCosts').doc(result.teardownId).get()).data()!
 
     // Simulate updateSku changing expectedResale well after this teardown.
     await db.collection('skus').doc(SCRN).update({ expectedResale: 999999 })
 
     const itemsAfter = await db.collection('stockItems').where('donorId', '==', 'donor3').get()
     const scrnItemAfter = itemsAfter.docs.map((d) => d.data()).find((i) => i.skuCode === SCRN)!
-    const teardownAfter = (await db.collection('teardowns').doc(result.teardownId).get()).data()!
+    const scrnCostsAfter = (await db.collection('stockItemCosts').doc(scrnItemAfter.itemId).get()).data()!
+    const teardownCostsAfter = (await db.collection('teardownCosts').doc(result.teardownId).get()).data()!
 
-    expect(scrnItemAfter.allocatedCost).toBe(scrnItemBefore.allocatedCost)
-    expect(teardownAfter.allocations).toEqual(teardownBefore.allocations)
-    expect(teardownAfter.costCheck).toBe(teardownBefore.costCheck)
+    expect(scrnCostsAfter.allocatedCost).toBe(scrnCostsBefore.allocatedCost)
+    expect(teardownCostsAfter.allocations).toEqual(teardownCostsBefore.allocations)
+    expect(teardownCostsAfter.costCheck).toBe(teardownCostsBefore.costCheck)
   })
 
   it('accepts a part outside the profile as long as it is an existing, active SKU', async () => {
@@ -205,17 +216,18 @@ describe('teardownDonor', () => {
       ],
     })
 
-    const teardown = (await db.collection('teardowns').doc(result.teardownId).get()).data()!
-    expect(teardown.allocations.map((a: { skuCode: string }) => a.skuCode).sort()).toEqual([BUMPER, SCRN].sort())
+    const teardownCosts = (await db.collection('teardownCosts').doc(result.teardownId).get()).data()!
+    expect(teardownCosts.allocations.map((a: { skuCode: string }) => a.skuCode).sort()).toEqual([BUMPER, SCRN].sort())
     expect(
-      teardown.allocations.reduce((sum: number, a: { allocatedCost: number }) => sum + a.allocatedCost, 0),
+      teardownCosts.allocations.reduce((sum: number, a: { allocatedCost: number }) => sum + a.allocatedCost, 0),
     ).toBe(40000)
 
     const bumperItem = (
       await db.collection('stockItems').where('donorId', '==', 'donor4').where('skuCode', '==', BUMPER).get()
     ).docs[0].data()
     expect(bumperItem.status).toBe('inStock')
-    expect(bumperItem.allocatedCost).toBeGreaterThan(0)
+    const bumperItemCosts = (await db.collection('stockItemCosts').doc(bumperItem.itemId).get()).data()!
+    expect(bumperItemCosts.allocatedCost).toBeGreaterThan(0)
   })
 
   it('rejects an accessory SKU submitted as teardown output, with no writes', async () => {
