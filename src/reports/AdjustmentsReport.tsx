@@ -1,6 +1,17 @@
 import { useMemo } from 'react'
 import { adjustmentsReport } from './aggregations'
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import { modelLabel, partTypeLabel } from '../lib/labels'
 import type { StockMovement } from '../types'
+
+type AdjustmentRow = ReturnType<typeof adjustmentsReport>[number]
+
+function skuLabelFromCode(skuCode: string): string {
+  const [, part, model] = skuCode.split('-')
+  if (!part || !model) return skuCode
+  return `${modelLabel(model)} · ${partTypeLabel(part)}`
+}
 
 export default function AdjustmentsReport({ movements }: { movements: StockMovement[] }) {
   const rows = useMemo(
@@ -8,40 +19,38 @@ export default function AdjustmentsReport({ movements }: { movements: StockMovem
     [movements],
   )
 
+  const columns: DataListColumn<AdjustmentRow>[] = [
+    {
+      key: 'sku',
+      header: 'SKU',
+      cardTitle: true,
+      cell: (row) => skuLabelFromCode(row.skuCode),
+    },
+    {
+      key: 'skuCode',
+      header: 'SKU code',
+      cardSubtitle: true,
+      cell: (row) => <span className="font-mono text-xs">{row.skuCode}</span>,
+    },
+    { key: 'when', header: 'When', cell: (row) => <span className="text-muted text-sm">{row.at.toLocaleString()}</span> },
+    { key: 'item', header: 'Item', cell: (row) => <span className="font-mono text-sm">{row.itemId || '—'}</span> },
+    {
+      key: 'qty',
+      header: 'Qty change',
+      className: 'num-md',
+      cell: (row) => (
+        <span className={row.qty < 0 ? 'text-danger num-md' : 'num-md'}>{row.qty > 0 ? `+${row.qty}` : row.qty}</span>
+      ),
+    },
+    { key: 'reason', header: 'Reason', cell: (row) => row.reason },
+  ]
+
   return (
-    <div>
-      {rows.length === 0 ? (
-        <p className="empty-state">No adjustments yet.</p>
-      ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>SKU</th>
-                <th>Item</th>
-                <th>Qty change</th>
-                <th>Reason</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.movementId}>
-                  <td className="text-muted text-sm">{row.at.toLocaleString()}</td>
-                  <td className="font-mono text-sm">{row.skuCode}</td>
-                  <td className="font-mono text-sm">{row.itemId || '—'}</td>
-                  <td>
-                    <span className={row.qty < 0 ? 'text-danger num-md' : 'num-md'}>
-                      {row.qty > 0 ? `+${row.qty}` : row.qty}
-                    </span>
-                  </td>
-                  <td>{row.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+    <DataList
+      items={rows}
+      getRowKey={(row) => row.movementId}
+      columns={columns}
+      emptyMessage="No adjustments yet."
+    />
   )
 }

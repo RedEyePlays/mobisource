@@ -11,6 +11,7 @@ import BuyerRevenueReport from './BuyerRevenueReport'
 import AdjustmentsReport from './AdjustmentsReport'
 import SalesSummaryReport from './SalesSummaryReport'
 import HstRemittanceReport from './HstRemittanceReport'
+import PageHeader from '../components/PageHeader'
 
 type ReportTab =
   | 'donorRoi'
@@ -101,12 +102,14 @@ export default function Reports() {
 
   return (
     <div className="p-4 sm:p-6">
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="page-title">Reports</h2>
-        <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
-          Refresh
-        </button>
-      </div>
+      <PageHeader
+        title="Reports"
+        action={
+          <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
+            Refresh
+          </button>
+        }
+      />
 
       <div className="mb-4 overflow-x-auto">
         <div className="flex gap-4 border-b border-slate-200 dark:border-slate-800">

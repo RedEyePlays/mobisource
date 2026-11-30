@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
+import PageHeader from '../components/PageHeader'
 
 function isoToday(): string {
   return new Date().toISOString().slice(0, 10)
@@ -41,7 +42,7 @@ export default function ExpenseForm({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="mx-auto max-w-md p-4 sm:p-6">
-      <h2 className="page-title mb-4">Record an expense</h2>
+      <PageHeader title="Record an expense" />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <label className="field">
           Date

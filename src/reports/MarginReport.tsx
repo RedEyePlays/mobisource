@@ -1,17 +1,21 @@
 import { useMemo } from 'react'
 import { marginBySku } from './aggregations'
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import Money from '../components/Money'
+import { modelLabel, partTypeLabel } from '../lib/labels'
 import type { Cents, StockItem } from '../types'
 
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
-
-function formatNetCents(cents: Cents | null) {
-  return cents == null ? '—' : formatCents(cents)
-}
+type SkuMarginRow = ReturnType<typeof marginBySku>[number]
 
 function formatPct(pct: number | null) {
   return pct == null ? '—' : `${(pct * 100).toFixed(1)}%`
+}
+
+function skuLabelFromCode(skuCode: string): string {
+  const [, part, model] = skuCode.split('-')
+  if (!part || !model) return skuCode
+  return `${modelLabel(model)} · ${partTypeLabel(part)}`
 }
 
 export default function MarginReport({
@@ -24,50 +28,48 @@ export default function MarginReport({
 }) {
   const rows = useMemo(() => marginBySku(stockItems, netCostShareByItemId), [stockItems, netCostShareByItemId])
 
+  const columns: DataListColumn<SkuMarginRow>[] = [
+    { key: 'sku', header: 'SKU', cardTitle: true, cell: (row) => skuLabelFromCode(row.skuCode) },
+    {
+      key: 'skuCode',
+      header: 'SKU code',
+      cardSubtitle: true,
+      cell: (row) => <span className="font-mono text-xs">{row.skuCode}</span>,
+    },
+    { key: 'sold', header: 'Sold', cell: (row) => row.soldCount },
+    { key: 'inStock', header: 'Still inStock', cell: (row) => row.inStockCount },
+    {
+      key: 'returned',
+      header: 'Returned (DOA)',
+      cell: (row) => <span className={row.returnedCount > 0 ? 'text-danger' : undefined}>{row.returnedCount}</span>,
+    },
+    { key: 'revenue', header: 'Revenue', cell: (row) => <Money amount={row.totalRevenue} size="sm" /> },
+    { key: 'cost', header: 'Cost', cell: (row) => <Money amount={row.totalCost} size="sm" /> },
+    { key: 'margin', header: 'Margin', className: 'num-md', cell: (row) => <Money amount={row.totalMargin} size="sm" /> },
+    {
+      key: 'netMargin',
+      header: 'Net margin',
+      cell: (row) => (row.totalNetMargin == null ? '—' : <Money amount={row.totalNetMargin} size="sm" />),
+    },
+    {
+      key: 'avgMargin',
+      header: 'Avg margin/unit',
+      cell: (row) => (row.avgMargin == null ? '—' : <Money amount={row.avgMargin} size="sm" />),
+    },
+    {
+      key: 'marginPct',
+      header: 'Margin %',
+      className: 'num-md',
+      cell: (row) => formatPct(row.marginPct),
+    },
+  ]
+
   return (
-    <div>
-      {rows.length === 0 ? (
-        <p className="empty-state">No stock items yet.</p>
-      ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>SKU</th>
-                <th>Sold</th>
-                <th>Still inStock</th>
-                <th>Returned (DOA)</th>
-                <th>Revenue</th>
-                <th>Cost</th>
-                <th>Margin</th>
-                <th>Net margin</th>
-                <th>Avg margin/unit</th>
-                <th>Margin %</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.skuCode}>
-                  <td className="font-mono text-sm">{row.skuCode}</td>
-                  <td>{row.soldCount}</td>
-                  <td>{row.inStockCount}</td>
-                  <td className={row.returnedCount > 0 ? 'text-danger' : undefined}>{row.returnedCount}</td>
-                  <td>{formatCents(row.totalRevenue)}</td>
-                  <td>{formatCents(row.totalCost)}</td>
-                  <td>
-                    <span className="num-md">{formatCents(row.totalMargin)}</span>
-                  </td>
-                  <td>{formatNetCents(row.totalNetMargin)}</td>
-                  <td>{row.avgMargin == null ? '—' : formatCents(row.avgMargin)}</td>
-                  <td>
-                    <span className="num-md">{formatPct(row.marginPct)}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+    <DataList
+      items={rows}
+      getRowKey={(row) => row.skuCode}
+      columns={columns}
+      emptyMessage="No stock items yet."
+    />
   )
 }
