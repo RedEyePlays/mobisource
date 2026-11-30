@@ -117,24 +117,59 @@ export type PaymentMethod = 'cash' | 'card' | 'eTransfer'
 /** docs/SCHEMA.md §3.5 `teardownProfiles.donorGrade` — a group of two DonorCondition values. */
 export type TeardownProfileGrade = 'AB' | 'CD'
 
+/** docs/SCHEMA.md §1 `skus.kind`. A doc written before this field existed has none; every reader treats that the same as 'part', no backfill. */
+export type SkuKind = 'part' | 'accessory'
+
+/** docs/SCHEMA.md §1 — the fixed, short accessory category list. Keep it that way, same reasoning as PartType. */
+export type AccessoryCategory = 'CABL' | 'ADPT' | 'CASE' | 'PROT' | 'BATT' | 'OTHR'
+
 // ---------------------------------------------------------------------------
 // Firestore document interfaces — one per collection in docs/SCHEMA.md §3/§3.5.
 // ---------------------------------------------------------------------------
 
-/** `skus/{skuCode}` */
+/**
+ * `skus/{skuCode}` — docs/SCHEMA.md §1. A part and an accessory are two
+ * kinds of SKU in the same collection, not a union type: every reader
+ * that only cares about one kind branches on `kind` and reads the fields
+ * that kind actually set, rather than this interface enforcing it.
+ *
+ * Part-only: partType, model, grade, source, expectedResale.
+ * Accessory-only: brand, displayName, category, variant, barcode.
+ */
 export interface Sku {
   skuCode: string
-  partType: PartType
-  model: string
-  grade: Grade
-  source: Source
+  /** 'part' | 'accessory'. A doc written before this field existed has none; every reader treats that the same as 'part', no backfill. */
+  kind: SkuKind
+  /** `skus.skuNumber` — a short sequential number (10001, 10002, ...) people can type/say/read off a shelf instead of the descriptive skuCode. Assigned once, in the same transaction as createSku (or by the one-time assignSkuNumbers backfill for a SKU that predates this field); never reused or changed. The skuCode doc ID stays the real key everywhere else — this is an alias for finding a SKU, never a key anything else stores. */
+  skuNumber: number
+  /** docs/SCHEMA.md §1 — part only. */
+  partType?: PartType
+  /** docs/SCHEMA.md §1 — part only. */
+  model?: string
+  /** docs/SCHEMA.md §1 — part only. */
+  grade?: Grade
+  /** docs/SCHEMA.md §1 — part only. */
+  source?: Source
+  /** docs/SCHEMA.md §1 — accessory brand, e.g. 'NEXOM'. Accessory only. */
+  brand?: string
+  /** docs/SCHEMA.md §1 — human-readable name shown at the counter, e.g. "USB-C cable, 1m". Accessory only. */
+  displayName?: string
+  /** docs/SCHEMA.md §1 — accessory category (fixed, short list, kept that way). Accessory only. */
+  category?: AccessoryCategory
+  /** docs/SCHEMA.md §1 — accessory variant, e.g. 'USBC1M'. Accessory only. */
+  variant?: string
+  /** docs/SCHEMA.md §1 — the manufacturer UPC/EAN printed on the box. Accessory only; unique when set, enforced via `skuBarcodeIndex`. null/absent means no barcode on this unit yet. */
+  barcode?: string | null
   trackingMode: TrackingMode
   listPriceRetail: Cents
   listPriceTier1: Cents
   listPriceTier2: Cents
   listPriceTier3: Cents
-  expectedResale: Cents
+  /** cents, used for teardown cost allocation. Part only — an accessory is never torn down, so it has no resale-share basis; omitted for an accessory SKU. */
+  expectedResale?: Cents
   active: boolean
+  /** docs/SCHEMA.md §8 — shows as a big one-tap button on the Sell screen. A doc written before this field existed has none; every reader treats that the same as false, no backfill. */
+  quickAdd: boolean
 }
 
 /** `donors/{donorId}` */
@@ -294,10 +329,50 @@ export interface OrderLine {
   skuCode: string
   itemId?: string
   qty: number
+  /** The server-resolved catalog price (resolveLinePrice) before any discount — always present, even on an undiscounted line, where it equals unitPrice exactly. §21. */
+  listUnitPrice: Cents
+  /** The final per-unit price actually charged, after any line override and/or sale discount — this, not listUnitPrice, is what soldPrice/the ledger/margins/Donor ROI read. No separate discount amount is stored anywhere downstream of this. */
   unitPrice: Cents
   unitCost: Cents
   /** docs/SCHEMA.md §20 — the entered USD price for this line (a USD order is serialized-only, so qty is always 1 and this is also the line total). Omitted for a CAD order. unitPrice above is still the authoritative CAD figure every report reads; this is never derived from it. */
   unitPriceOriginal?: ForeignCents
+}
+
+/** docs/SCHEMA.md §21 — one line's price override, as instructed by the client and recorded on the order. */
+export interface OrderLineDiscount {
+  /** Identifies which line this applies to — itemId for a serialized line, skuCode for a bulk line (bulkLines reject duplicate skuCodes, so skuCode alone is unambiguous there). */
+  itemId?: string
+  skuCode: string
+  listUnitPrice: Cents
+  overriddenUnitPrice: Cents
+  reason: string
+  /** Whether overriddenUnitPrice is below that line's unitCost — recorded for audit even though the client already warned and let the sale proceed; never blocks anything itself. */
+  belowCost: boolean
+  /** The staff uid that applied this override. */
+  appliedBy: string
+}
+
+/** docs/SCHEMA.md §21 — a whole-sale discount, as instructed by the client and recorded on the order. */
+export interface OrderSaleDiscount {
+  type: 'amount' | 'percent'
+  /** The typed value — cents for 'amount', basis-points-free whole/decimal percent for 'percent' (e.g. 10 means 10%). */
+  value: number
+  /** The actual cents knocked off the (post-override) subtotal — computed server-side from `value`, never trusted from the client. */
+  amountCents: Cents
+  reason: string
+  appliedBy: string
+}
+
+/** docs/SCHEMA.md §21 — present only when at least one discount was applied; omitted entirely on an undiscounted order, so an old order and a new undiscounted order look identical. */
+export interface OrderDiscounts {
+  lineOverrides: OrderLineDiscount[]
+  sale: OrderSaleDiscount | null
+}
+
+/** docs/SCHEMA.md §21 — one entry of `salesOrders.payments`. */
+export interface Payment {
+  method: PaymentMethod
+  amount: Cents
 }
 
 /** `salesOrders/{orderId}` */
@@ -317,8 +392,12 @@ export interface SalesOrder {
   createdAt: Timestamp
   /** Set by confirmOrder, once, the moment the sale actually happens — null while still 'quoted'. A wholesale quote can sit for days before confirm, so this (not createdAt) is what date-range reports (§16/§17/§18) group by; it never moves again after that first confirm. */
   confirmedAt: Timestamp | null
-  /** Set by confirmOrder; null until confirmed, and stays null for an on-account order with no cash-register payment. */
+  /** Set by confirmOrder; null until confirmed, and stays null for an on-account order with no cash-register payment. docs/SCHEMA.md §21: still set (derived) when `payments` holds exactly one method, so an old reader that only knows this field keeps working; null when payments is empty (on-account) or spans more than one method. */
   paymentMethod: PaymentMethod | null
+  /** docs/SCHEMA.md §21 — one or more payments covering `total` exactly. [] for an on-account order. A doc written before this field existed has none; every reader treats a missing/empty payments the same as the single `paymentMethod` payment (or no payment at all) via orderPayments() — never read this directly without that fallback. */
+  payments: Payment[]
+  /** docs/SCHEMA.md §21 — discounts applied at quote time. Omitted (undefined) when none were applied. */
+  discounts?: OrderDiscounts
   /** docs/SCHEMA.md §20 — 'CAD' | 'USD'. A doc written before this field existed has none; every reader treats that the same as 'CAD', no backfill. Every money field above (subtotal/tax/total/lines[].unitPrice/unitCost) always means CAD cents regardless of this value — currency only changes which fields below are populated. */
   currency: PurchaseCurrency
   /** The rate used to convert this order's USD figures to CAD. Provisional at quote time, frozen at confirm — exactly like taxRateBps, and for the same reason: re-read fresh at the moment of actual sale, then never touched again. null for a CAD order. */

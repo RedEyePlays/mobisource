@@ -69,6 +69,8 @@ export type BuyerTaxStatus = 'taxable' | 'exempt' | 'zeroRated'
 export type SalesOrderStatus = 'quoted' | 'confirmed' | 'shipped' | 'paid' | 'cancelled'
 export type PaymentMethod = 'cash' | 'card' | 'eTransfer'
 export type TeardownProfileGrade = 'AB' | 'CD'
+export type SkuKind = 'part' | 'accessory'
+export type AccessoryCategory = 'CABL' | 'ADPT' | 'CASE' | 'PROT' | 'BATT' | 'OTHR'
 export type ReturnReason = 'DOA' | 'wrongPart' | 'changedMind'
 export type ReturnDisposition = 'restock' | 'writeOff'
 export type MovementType =
@@ -89,17 +91,37 @@ export type MovementBrand = 'mobisource' | 'flipthattech'
 
 export interface Sku {
   skuCode: string
-  partType: PartType
-  model: string
-  grade: Grade
-  source: Source
+  /** 'part' | 'accessory'. Missing on an old doc reads as 'part'. */
+  kind: SkuKind
+  skuNumber: number
+  /** Part only. */
+  partType?: PartType
+  /** Part only. */
+  model?: string
+  /** Part only. */
+  grade?: Grade
+  /** Part only. */
+  source?: Source
+  /** Accessory only. */
+  brand?: string
+  /** Accessory only. */
+  displayName?: string
+  /** Accessory only. */
+  category?: AccessoryCategory
+  /** Accessory only. */
+  variant?: string
+  /** Accessory only. */
+  barcode?: string | null
   trackingMode: TrackingMode
   listPriceRetail: Cents
   listPriceTier1: Cents
   listPriceTier2: Cents
   listPriceTier3: Cents
-  expectedResale: Cents
+  /** Part only — teardown cost allocation. */
+  expectedResale?: Cents
   active: boolean
+  /** Shows as a big one-tap button on the Sell screen. Missing on an old doc reads as false. */
+  quickAdd: boolean
 }
 
 export interface Donor {
@@ -234,10 +256,45 @@ export interface OrderLine {
   skuCode: string
   itemId?: string
   qty: number
+  /** The server-resolved catalog price before any discount — always present. */
+  listUnitPrice: Cents
+  /** The final per-unit price actually charged, after any discount. */
   unitPrice: Cents
   unitCost: Cents
   /** docs/SCHEMA.md §20 — the entered USD price for this line. Omitted for a CAD order. unitPrice is still the authoritative CAD figure every report reads. */
   unitPriceOriginal?: ForeignCents
+}
+
+/** docs/SCHEMA.md §21 — one line's price override. */
+export interface OrderLineDiscount {
+  itemId?: string
+  skuCode: string
+  listUnitPrice: Cents
+  overriddenUnitPrice: Cents
+  reason: string
+  belowCost: boolean
+  appliedBy: string
+}
+
+/** docs/SCHEMA.md §21 — a whole-sale discount. */
+export interface OrderSaleDiscount {
+  type: 'amount' | 'percent'
+  value: number
+  amountCents: Cents
+  reason: string
+  appliedBy: string
+}
+
+/** docs/SCHEMA.md §21 — present only when at least one discount was applied. */
+export interface OrderDiscounts {
+  lineOverrides: OrderLineDiscount[]
+  sale: OrderSaleDiscount | null
+}
+
+/** docs/SCHEMA.md §21 — one entry of `salesOrders.payments`. */
+export interface Payment {
+  method: PaymentMethod
+  amount: Cents
 }
 
 export interface SalesOrder {
@@ -252,7 +309,12 @@ export interface SalesOrder {
   status: SalesOrderStatus
   createdAt: Timestamp
   confirmedAt: Timestamp | null
+  /** Still set (derived) when payments holds exactly one method; null when payments is empty (on-account) or spans more than one method. */
   paymentMethod: PaymentMethod | null
+  /** docs/SCHEMA.md §21 — one or more payments covering total exactly; [] for an on-account order. Missing/empty on an old doc — never read directly without orderPayments(). */
+  payments: Payment[]
+  /** docs/SCHEMA.md §21 — present only when at least one discount was applied. */
+  discounts?: OrderDiscounts
   /** docs/SCHEMA.md §20 — missing means 'CAD', no backfill. subtotal/tax/total/lines[].unitPrice/unitCost always mean CAD cents regardless of this value. */
   currency: PurchaseCurrency
   /** Frozen at confirm, like taxRateBps. null for a CAD order. */
