@@ -57,6 +57,7 @@ export default function BuyerList({ onCreate, onEdit }: { onCreate: () => void; 
                 <th>Tier</th>
                 <th>Terms</th>
                 <th>Tax</th>
+                <th>Country</th>
                 <th></th>
               </tr>
             </thead>
@@ -68,6 +69,7 @@ export default function BuyerList({ onCreate, onEdit }: { onCreate: () => void; 
                   <td>{buyer.tier}</td>
                   <td>{buyer.terms}</td>
                   <td>{buyer.taxStatus ?? 'taxable'}</td>
+                  <td className="font-mono text-sm">{buyer.country ?? 'CA'}</td>
                   <td>
                     <button onClick={() => onEdit(buyer)} className="btn-secondary btn-sm">
                       Edit

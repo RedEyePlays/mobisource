@@ -19,6 +19,23 @@ export function cents(value: number): Cents {
 }
 
 // ---------------------------------------------------------------------------
+// ForeignCents — docs/SCHEMA.md §20. A USD order's entered amounts are
+// cents too, but in a different currency than every other money field in
+// this codebase (which all mean CAD). A separate brand — not just reusing
+// Cents — makes passing a USD amount where a CAD one is expected a type
+// error, not a bug report: the whole point of this field existing at all.
+// Never compare a ForeignCents to a Cents directly; convert first.
+// ---------------------------------------------------------------------------
+
+declare const ForeignCentsBrand: unique symbol
+export type ForeignCents = number & { readonly [ForeignCentsBrand]: true }
+
+/** Asserts a plain number is a ForeignCents value (non-CAD currency cents). */
+export function foreignCents(value: number): ForeignCents {
+  return value as ForeignCents
+}
+
+// ---------------------------------------------------------------------------
 // Enums — every closed set of string values named in docs/SCHEMA.md.
 // ---------------------------------------------------------------------------
 
@@ -268,6 +285,8 @@ export interface Buyer {
   contact: BuyerContact
   /** docs/SCHEMA.md §3 — default 'taxable'. A doc written before this field existed has none; every reader treats that the same as 'taxable', so no backfill migration is needed. */
   taxStatus: BuyerTaxStatus
+  /** docs/SCHEMA.md §20 — ISO 3166-1 alpha-2, default 'CA'. A doc written before this field existed has none; every reader treats that the same as 'CA', no backfill. Never used to infer taxStatus — zero-rating a non-CA buyer is a tax decision a person makes explicitly, not something a country code implies. */
+  country: string
 }
 
 /** One row of `salesOrders.lines`. `itemId` is set for a serialized line, omitted for a bulk line. */
@@ -277,6 +296,8 @@ export interface OrderLine {
   qty: number
   unitPrice: Cents
   unitCost: Cents
+  /** docs/SCHEMA.md §20 — the entered USD price for this line (a USD order is serialized-only, so qty is always 1 and this is also the line total). Omitted for a CAD order. unitPrice above is still the authoritative CAD figure every report reads; this is never derived from it. */
+  unitPriceOriginal?: ForeignCents
 }
 
 /** `salesOrders/{orderId}` */
@@ -298,6 +319,37 @@ export interface SalesOrder {
   confirmedAt: Timestamp | null
   /** Set by confirmOrder; null until confirmed, and stays null for an on-account order with no cash-register payment. */
   paymentMethod: PaymentMethod | null
+  /** docs/SCHEMA.md §20 — 'CAD' | 'USD'. A doc written before this field existed has none; every reader treats that the same as 'CAD', no backfill. Every money field above (subtotal/tax/total/lines[].unitPrice/unitCost) always means CAD cents regardless of this value — currency only changes which fields below are populated. */
+  currency: PurchaseCurrency
+  /** The rate used to convert this order's USD figures to CAD. Provisional at quote time, frozen at confirm — exactly like taxRateBps, and for the same reason: re-read fresh at the moment of actual sale, then never touched again. null for a CAD order. */
+  fxRate: number | null
+  /** The USD subtotal (Σ lines[].unitPriceOriginal) this order's CAD subtotal was converted from. null for a CAD order. */
+  subtotalOriginal: ForeignCents | null
+}
+
+/** docs/SCHEMA.md §20. */
+export type OrderCostType = 'shipping' | 'courier' | 'paymentFee' | 'other'
+
+/**
+ * `salesOrders/{orderId}/costs/{costId}` — one entry per cost added to a
+ * sale. Append-only like stockMovements (§4): a correction is a new entry
+ * with a negative amountCAD, never an edit to an existing one. Costs
+ * usually arrive after confirm (a courier invoice, a PayPal fee statement),
+ * so this can be written against a confirmed/shipped/paid order — never a
+ * quoted or cancelled one.
+ */
+export interface OrderCost {
+  costId: string
+  orderId: string
+  type: OrderCostType
+  /** The currency the cost was actually incurred in. */
+  currency: PurchaseCurrency
+  /** The amount in `currency`'s own cents — CAD cents if currency is CAD, USD cents if currency is USD. Informational/snapshot only; amountCAD below is what every report reads. */
+  amount: Cents | ForeignCents
+  /** amount converted to CAD at the order's own frozen fxRate (1:1 if currency is CAD) — the only field reports ever sum. */
+  amountCAD: Cents
+  note: string
+  addedAt: Timestamp
 }
 
 /** `teardownProfiles/{profileId}` */
@@ -409,6 +461,8 @@ export interface InvoiceLine {
   qty: number
   unitPrice: Cents
   lineTotal: Cents
+  /** docs/SCHEMA.md §20 — copied from the order line's own unitPriceOriginal; omitted for a CAD order/line. Stored (not derived from unitPrice/fxRate at render time) because dividing back would not reconstruct the originally entered price exactly. */
+  unitPriceOriginal?: ForeignCents
 }
 
 /** `invoices/{orderId}` — doc ID is the source order's orderId; one confirmed order has exactly one invoice, and this makes re-issuing idempotent (see issueInvoice.ts). */
@@ -426,6 +480,10 @@ export interface Invoice {
   taxRateBps: number
   tax: Cents
   total: Cents
+  /** docs/SCHEMA.md §20 — snapshotted from the order at issue time. A CAD invoice ('CAD', fxRate null) renders byte-identical to before this field existed; a USD invoice prints in USD using fxRate/subtotalOriginal/lines[].unitPriceOriginal, deriving tax/total in USD only for display (dividing the frozen CAD tax/total by fxRate), never stored. */
+  currency: PurchaseCurrency
+  fxRate: number | null
+  subtotalOriginal: ForeignCents | null
 }
 
 /** `counters/invoices` — last invoice number issued; 0 (doc absent) before the first invoice. Read-and-incremented inside issueInvoice's transaction, so a failed issuance never consumes a number and a concurrent one can't collide. */
@@ -459,6 +517,8 @@ export interface ReturnLine {
   disposition: ReturnDisposition
   unitPrice: Cents
   unitCost: Cents
+  /** docs/SCHEMA.md §20 — copied from the order line's own unitPriceOriginal; omitted for a CAD order/line. */
+  unitPriceOriginal?: ForeignCents
 }
 
 /** `returns/{returnId}` — auto-id, since one order can have several separate return events over time. */
@@ -474,6 +534,9 @@ export interface Return {
   tax: Cents
   total: Cents
   createdAt: Timestamp
+  /** docs/SCHEMA.md §20 — the order's own currency/fxRate, snapshotted at return time: a refund on a USD order uses that order's frozen rate, never today's. 'CAD'/null for a CAD order. */
+  currency: PurchaseCurrency
+  fxRate: number | null
 }
 
 /** One row of `creditNotes.lines` — same shape as an invoice line. */
@@ -497,6 +560,9 @@ export interface CreditNote {
   taxRateBps: number
   tax: Cents
   total: Cents
+  /** docs/SCHEMA.md §20 — snapshotted from the return/order, same reasoning as Return.currency/fxRate. */
+  currency: PurchaseCurrency
+  fxRate: number | null
 }
 
 /** `counters/creditNotes` — same shape and guarantee as InvoiceCounter, but its own independent sequence. */

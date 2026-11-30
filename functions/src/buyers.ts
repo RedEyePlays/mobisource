@@ -6,7 +6,7 @@ import { validateBuyerFields } from './lib/validateBuyer.js'
 import type { BuyerFieldsInput } from './lib/validateBuyer.js'
 import type { Buyer } from './lib/types.js'
 
-const ALLOWED_FIELDS = ['name', 'type', 'tier', 'terms', 'contact', 'taxStatus']
+const ALLOWED_FIELDS = ['name', 'type', 'tier', 'terms', 'contact', 'taxStatus', 'country']
 
 function requireStaff(request: CallableRequest<unknown>): void {
   const token = request.auth?.token as Record<string, unknown> | undefined
@@ -40,6 +40,8 @@ export const createBuyer = onCall<BuyerFieldsInput>(async (request) => {
     contact: (data.contact as Buyer['contact']) ?? {},
     // docs/SCHEMA.md §3: taxStatus defaults to 'taxable' when not supplied.
     taxStatus: (data.taxStatus as Buyer['taxStatus']) ?? 'taxable',
+    // docs/SCHEMA.md §20: country defaults to 'CA' when not supplied.
+    country: (data.country as Buyer['country']) ?? 'CA',
   }
   await ref.set(buyer)
 

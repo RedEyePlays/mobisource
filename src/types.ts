@@ -19,6 +19,20 @@ export function cents(value: number): Cents {
 }
 
 // ---------------------------------------------------------------------------
+// ForeignCents — docs/SCHEMA.md §20. A separate brand from Cents (never
+// reused), so passing a USD amount where a CAD one is expected is a type
+// error, not a bug report. Mirrors functions/src/lib/types.ts's ForeignCents.
+// ---------------------------------------------------------------------------
+
+declare const ForeignCentsBrand: unique symbol
+export type ForeignCents = number & { readonly [ForeignCentsBrand]: true }
+
+/** Asserts a plain number is a ForeignCents value (non-CAD currency cents). */
+export function foreignCents(value: number): ForeignCents {
+  return value as ForeignCents
+}
+
+// ---------------------------------------------------------------------------
 // Enums — docs/SCHEMA.md. Duplicated from functions/src/lib/types.ts for the
 // same reason as above.
 // ---------------------------------------------------------------------------
@@ -213,6 +227,7 @@ export interface Buyer {
   terms: BuyerTerms
   contact: BuyerContact
   taxStatus: BuyerTaxStatus
+  country: string
 }
 
 export interface OrderLine {
@@ -221,6 +236,8 @@ export interface OrderLine {
   qty: number
   unitPrice: Cents
   unitCost: Cents
+  /** docs/SCHEMA.md §20 — the entered USD price for this line. Omitted for a CAD order. unitPrice is still the authoritative CAD figure every report reads. */
+  unitPriceOriginal?: ForeignCents
 }
 
 export interface SalesOrder {
@@ -236,6 +253,27 @@ export interface SalesOrder {
   createdAt: Timestamp
   confirmedAt: Timestamp | null
   paymentMethod: PaymentMethod | null
+  /** docs/SCHEMA.md §20 — missing means 'CAD', no backfill. subtotal/tax/total/lines[].unitPrice/unitCost always mean CAD cents regardless of this value. */
+  currency: PurchaseCurrency
+  /** Frozen at confirm, like taxRateBps. null for a CAD order. */
+  fxRate: number | null
+  /** The USD subtotal this order's CAD subtotal was converted from. null for a CAD order. */
+  subtotalOriginal: ForeignCents | null
+}
+
+/** docs/SCHEMA.md §20. */
+export type OrderCostType = 'shipping' | 'courier' | 'paymentFee' | 'other'
+
+/** `salesOrders/{orderId}/costs/{costId}` — append-only; a correction is a new entry with a negative amountCAD, never an edit. */
+export interface OrderCost {
+  costId: string
+  orderId: string
+  type: OrderCostType
+  currency: PurchaseCurrency
+  amount: Cents | ForeignCents
+  amountCAD: Cents
+  note: string
+  addedAt: Timestamp
 }
 
 export interface TeardownAllocation {

@@ -16,6 +16,7 @@ interface BuyerFormState {
   terms: BuyerTerms
   email: string
   taxStatus: BuyerTaxStatus
+  country: string
 }
 
 // buyer: null for create, or an existing buyer doc's data for edit.
@@ -29,6 +30,7 @@ export default function BuyerForm({ buyer, onDone }: { buyer: Buyer | null; onDo
     terms: buyer?.terms ?? TERMS[0],
     email: buyer?.contact?.email ?? '',
     taxStatus: buyer?.taxStatus ?? 'taxable',
+    country: buyer?.country ?? 'CA',
   })
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -53,6 +55,7 @@ export default function BuyerForm({ buyer, onDone }: { buyer: Buyer | null; onDo
         terms: form.terms,
         contact: form.email ? { email: form.email } : {},
         taxStatus: form.taxStatus,
+        country: form.country,
       }
 
       if (isEdit && buyer) {
@@ -126,6 +129,18 @@ export default function BuyerForm({ buyer, onDone }: { buyer: Buyer | null; onDo
               </option>
             ))}
           </select>
+        </label>
+
+        <label className="field">
+          Country (ISO code)
+          <input
+            value={form.country}
+            onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase() }))}
+            className="input font-mono"
+            maxLength={2}
+            placeholder="CA"
+            required
+          />
         </label>
 
         {error && <p className="banner-danger">{error}</p>}

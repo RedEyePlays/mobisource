@@ -1,3 +1,4 @@
+import { isIsoCountryCode } from './iso3166.js'
 import type { BuyerTaxStatus, BuyerTerms, BuyerTier, BuyerType } from './types.js'
 
 const TYPES: readonly BuyerType[] = ['repairShop', 'broker', 'exporter', 'retail']
@@ -28,6 +29,7 @@ export interface BuyerFieldsInput {
   terms?: unknown
   contact?: unknown
   taxStatus?: unknown
+  country?: unknown
 }
 
 /**
@@ -67,6 +69,15 @@ export function validateBuyerFields(fields: BuyerFieldsInput, { requireAll = fal
   if ('taxStatus' in fields && fields.taxStatus !== undefined) {
     if (!isBuyerTaxStatus(fields.taxStatus)) {
       throw new Error(`taxStatus must be one of ${TAX_STATUSES.join(', ')}.`)
+    }
+  }
+  // country defaults to 'CA' (docs/SCHEMA.md §3/§20) — same not-required-by-
+  // requireAll treatment as taxStatus, and deliberately not inferred from
+  // it either: whether a buyer is zero-rated is a tax decision a person
+  // makes per buyer, not something a country code should silently imply.
+  if ('country' in fields && fields.country !== undefined) {
+    if (!isIsoCountryCode(fields.country)) {
+      throw new Error(`country must be a valid ISO 3166-1 alpha-2 code.`)
     }
   }
 }
