@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
-import type { Cents, Donor } from '../types'
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
+import PageHeader from '../components/PageHeader'
+import Money from '../components/Money'
+import { modelLabel } from '../lib/labels'
+import type { Donor } from '../types'
 
 export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => void }) {
   const [donors, setDonors] = useState<Donor[]>([])
@@ -38,7 +37,7 @@ export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => 
 
   return (
     <div className="mx-auto max-w-lg p-4">
-      <h2 className="page-title mb-4 text-2xl">Tear down a donor</h2>
+      <PageHeader title="Tear down a donor" />
 
       <input
         type="text"
@@ -67,8 +66,8 @@ export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => 
               className="card active:bg-slate-100 dark:active:bg-slate-800 w-full px-4 py-4 text-left"
             >
               <div className="flex items-center justify-between">
-                <span className="text-lg font-semibold">{donor.model}</span>
-                <span className="num-lg">{formatCents(donor.purchaseCost)}</span>
+                <span className="text-lg font-semibold">{modelLabel(donor.model)}</span>
+                <Money amount={donor.purchaseCost} size="lg" />
               </div>
               <div className="text-muted mt-1">{donor.imei || `IMEI blank — ${donor.imeiBlankReason}`}</div>
               <div className="text-muted">Condition {donor.condition}</div>

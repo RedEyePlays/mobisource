@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react'
 import { collection, getDocs, orderBy, query } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
+import PageHeader from '../components/PageHeader'
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import ConfirmDialog from '../components/ConfirmDialog'
+import { modelLabel } from '../lib/labels'
 import type { TeardownProfile } from '../types'
 
 export default function TeardownProfileList({
@@ -16,6 +21,7 @@ export default function TeardownProfileList({
   const [refreshKey, setRefreshKey] = useState(0)
   const [error, setError] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [confirmingProfile, setConfirmingProfile] = useState<TeardownProfile | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -36,9 +42,6 @@ export default function TeardownProfileList({
   }, [refreshKey])
 
   async function handleDelete(profileId: string) {
-    if (!window.confirm(`Delete ${profileId}? This can't be undone.`)) {
-      return
-    }
     setError('')
     setDeletingId(profileId)
     try {
@@ -49,68 +52,67 @@ export default function TeardownProfileList({
       setError((err as Error).message)
     } finally {
       setDeletingId(null)
+      setConfirmingProfile(null)
     }
   }
 
+  const columns: DataListColumn<TeardownProfile>[] = [
+    { key: 'model', header: 'Model', cell: (p) => modelLabel(p.model), cardTitle: true },
+    { key: 'profileId', header: 'Profile', cell: (p) => <span className="font-mono text-xs">{p.profileId}</span>, cardSubtitle: true },
+    { key: 'grade', header: 'Donor grade', cell: (p) => p.donorGrade },
+    { key: 'parts', header: 'Expected parts', cell: (p) => p.expectedParts.length, className: 'num-md' },
+  ]
+
   return (
     <div className="p-4 sm:p-6">
-      <div className="page-header">
-        <h2 className="page-title">Teardown profiles</h2>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
-            Refresh
-          </button>
-          <button onClick={onCreate} className="btn-primary btn-sm">
-            New profile
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Teardown profiles"
+        action={
+          <>
+            <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
+              Refresh
+            </button>
+            <button onClick={onCreate} className="btn-primary btn-sm">
+              New profile
+            </button>
+          </>
+        }
+      />
 
       {error && <p className="banner-danger mb-2">{error}</p>}
 
-      {loading ? (
-        <div className="loading-state">
-          <span className="spinner" />
-          Loading…
-        </div>
-      ) : profiles.length === 0 ? (
-        <p className="empty-state">No teardown profiles yet.</p>
-      ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>Model</th>
-                <th>Donor grade</th>
-                <th>Expected parts</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {profiles.map((profile) => (
-                <tr key={profile.profileId}>
-                  <td className="font-mono text-sm">{profile.model}</td>
-                  <td>{profile.donorGrade}</td>
-                  <td className="num-md">{profile.expectedParts.length}</td>
-                  <td>
-                    <div className="flex gap-2">
-                      <button onClick={() => onEdit(profile)} className="btn-secondary btn-sm">
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => handleDelete(profile.profileId)}
-                        disabled={deletingId === profile.profileId}
-                        className="btn-secondary btn-sm"
-                      >
-                        {deletingId === profile.profileId ? 'Deleting…' : 'Delete'}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <DataList
+        items={profiles}
+        getRowKey={(p) => p.profileId}
+        columns={columns}
+        loading={loading}
+        emptyMessage="No teardown profiles yet."
+        actions={(profile) => (
+          <div className="flex items-center justify-end gap-1">
+            <button onClick={() => onEdit(profile)} className="btn-secondary btn-sm">
+              Edit
+            </button>
+            <button
+              onClick={() => setConfirmingProfile(profile)}
+              disabled={deletingId === profile.profileId}
+              className="btn-secondary btn-sm"
+            >
+              {deletingId === profile.profileId ? 'Deleting…' : 'Delete'}
+            </button>
+          </div>
+        )}
+      />
+
+      {confirmingProfile && (
+        <ConfirmDialog
+          title={`Delete ${confirmingProfile.profileId}?`}
+          message="This can't be undone."
+          confirmLabel="Delete"
+          danger
+          busy={deletingId === confirmingProfile.profileId}
+          onConfirm={() => void handleDelete(confirmingProfile.profileId)}
+          onCancel={() => setConfirmingProfile(null)}
+        />
       )}
     </div>
   )

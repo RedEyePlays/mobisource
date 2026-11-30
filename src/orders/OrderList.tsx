@@ -6,11 +6,13 @@ import { downloadInvoicePdf } from './downloadInvoice'
 import { buildReceiptFromOrder } from '../pos/receiptFromOrder'
 import Receipt from '../pos/Receipt'
 import type { ReceiptData } from '../pos/Receipt'
+import PageHeader from '../components/PageHeader'
+import Money from '../components/Money'
+import { SalesOrderStatusBadge } from '../components/StatusBadge'
+import EmptyState from '../components/EmptyState'
+import OverflowMenu from '../components/OverflowMenu'
+import { orderLabel } from '../lib/labels'
 import type { Buyer, Cents, OrderCost, OrderCostType, SalesOrder, Sku } from '../types'
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
 
 function margin(order: SalesOrder): Cents {
   return order.lines.reduce((sum, line) => sum + (line.unitPrice - line.unitCost) * line.qty, 0) as Cents
@@ -34,6 +36,7 @@ interface AddOrderCostResult {
 
 export default function OrderList({ onCreate, onReturn }: { onCreate: () => void; onReturn: (order: SalesOrder) => void }) {
   const [orders, setOrders] = useState<SalesOrder[]>([])
+  const [buyersById, setBuyersById] = useState<Record<string, Buyer>>({})
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
@@ -51,6 +54,10 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
   const [reprintingId, setReprintingId] = useState<string | null>(null)
   const [reprintReceipt, setReprintReceipt] = useState<ReceiptData | null>(null)
   const [reprintError, setReprintError] = useState('')
+
+  function buyerName(buyerId: string): string {
+    return buyersById[buyerId]?.name ?? buyerId
+  }
 
   async function handleDownloadInvoice(orderId: string) {
     setActionError('')
@@ -148,9 +155,17 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
 
     async function load() {
       setLoading(true)
-      const snap = await getDocs(query(collection(db, 'salesOrders'), orderBy('createdAt', 'desc')))
+      const [ordersSnap, buyersSnap] = await Promise.all([
+        getDocs(query(collection(db, 'salesOrders'), orderBy('createdAt', 'desc'))),
+        getDocs(collection(db, 'buyers')),
+      ])
       if (!cancelled) {
-        setOrders(snap.docs.map((d) => d.data() as SalesOrder))
+        setOrders(ordersSnap.docs.map((d) => d.data() as SalesOrder))
+        const byId: Record<string, Buyer> = {}
+        buyersSnap.docs.forEach((d) => {
+          byId[d.id] = d.data() as Buyer
+        })
+        setBuyersById(byId)
         setLoading(false)
       }
     }
@@ -167,17 +182,19 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
 
   return (
     <div className="p-4 sm:p-6">
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 className="page-title">Sales orders</h2>
-        <div className="flex gap-2">
-          <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
-            Refresh
-          </button>
-          <button onClick={onCreate} className="btn-primary btn-sm">
-            New order
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Sales orders"
+        action={
+          <>
+            <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
+              Refresh
+            </button>
+            <button onClick={onCreate} className="btn-primary btn-sm">
+              New order
+            </button>
+          </>
+        }
+      />
 
       {actionError && <p className="banner-danger mb-3">{actionError}</p>}
       {reprintError && <p className="banner-danger mb-3">{reprintError}</p>}
@@ -188,198 +205,324 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
           Loading…
         </div>
       ) : orders.length === 0 ? (
-        <p className="empty-state">No orders yet.</p>
+        <EmptyState message="No orders yet." action={<button onClick={onCreate} className="btn-primary btn-sm">New order</button>} />
       ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>Order</th>
-                <th>Buyer</th>
-                <th>Currency</th>
-                <th>Status</th>
-                <th>Age</th>
-                <th>Payment</th>
-                <th>Tax</th>
-                <th>Total</th>
-                <th>Margin</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((order) => (
-                <Fragment key={order.orderId}>
-                  <tr>
-                    <td className="font-mono text-sm">{order.orderId}</td>
-                    <td>{order.buyerId}</td>
-                    <td>
-                      {order.currency ?? 'CAD'}
-                      {order.currency === 'USD' && order.fxRate != null && (
-                        <span className="text-muted text-sm"> @{order.fxRate}</span>
-                      )}
-                    </td>
-                    <td>{order.status}</td>
-                    <td>
-                      {order.status === 'quoted' ? (
-                        <span className={quoteAgeDays(order) >= 7 ? 'text-danger' : undefined}>
-                          {quoteAgeDays(order)}d
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td>{order.paymentMethod ?? '—'}</td>
-                    <td>
-                      <span className="num-md">{formatCents(order.tax)}</span>
-                    </td>
-                    <td>
-                      <span className="num-md">{formatCents(order.total)}</span>
-                    </td>
-                    <td>
-                      <span className="num-md">{formatCents(margin(order))}</span>
-                    </td>
-                    <td>
-                      {order.status === 'quoted' && (
+        <>
+          {/* Phone: stacked cards */}
+          <div className="flex flex-col gap-3 sm:hidden">
+            {orders.map((order) => (
+              <div key={order.orderId} className="data-card">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-base font-semibold">{buyerName(order.buyerId)}</p>
+                    <p className="text-muted truncate text-sm">{orderLabel(order.orderId)}</p>
+                  </div>
+                  <SalesOrderStatusBadge status={order.status} />
+                </div>
+                <div className="flex flex-col gap-1 border-t border-slate-100 pt-2 dark:border-slate-800/80">
+                  <div className="data-card-row">
+                    <span className="text-muted">Total</span>
+                    <Money amount={order.total} size="sm" />
+                  </div>
+                  <div className="data-card-row">
+                    <span className="text-muted">Margin</span>
+                    <Money amount={margin(order)} size="sm" />
+                  </div>
+                  <div className="data-card-row">
+                    <span className="text-muted">Payment</span>
+                    <span>{order.paymentMethod ?? '—'}</span>
+                  </div>
+                  {order.status === 'quoted' && (
+                    <div className="data-card-row">
+                      <span className="text-muted">Age</span>
+                      <span className={quoteAgeDays(order) >= 7 ? 'text-danger' : undefined}>
+                        {quoteAgeDays(order)}d
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {order.status === 'quoted' && (
+                    <button
+                      type="button"
+                      disabled={cancellingId === order.orderId}
+                      onClick={() => void handleCancelQuote(order.orderId)}
+                      className="btn-secondary btn-sm"
+                    >
+                      {cancellingId === order.orderId ? '…' : 'Cancel quote'}
+                    </button>
+                  )}
+                  {order.status !== 'quoted' && order.status !== 'cancelled' && (
+                    <>
+                      <button type="button" onClick={() => onReturn(order)} className="btn-secondary btn-sm">
+                        Process return
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingId === order.orderId}
+                        onClick={() => void handleDownloadInvoice(order.orderId)}
+                        className="btn-secondary btn-sm"
+                      >
+                        {downloadingId === order.orderId ? '…' : 'Invoice'}
+                      </button>
+                      {order.confirmedAt && (
                         <button
                           type="button"
-                          disabled={cancellingId === order.orderId}
-                          onClick={() => void handleCancelQuote(order.orderId)}
+                          disabled={reprintingId === order.orderId}
+                          onClick={() => void handleReprint(order)}
                           className="btn-secondary btn-sm"
                         >
-                          {cancellingId === order.orderId ? '…' : 'Cancel quote'}
+                          {reprintingId === order.orderId ? '…' : 'Reprint'}
                         </button>
                       )}
-                      {order.status !== 'quoted' && order.status !== 'cancelled' && (
-                        <div className="flex flex-wrap gap-2">
+                      {(REALIZED_ORDER_STATUSES as readonly string[]).includes(order.status) && (
+                        <button
+                          type="button"
+                          onClick={() => void toggleCosts(order.orderId)}
+                          className="btn-secondary btn-sm"
+                        >
+                          {costsOrderId === order.orderId ? 'Hide costs' : 'Costs'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+                {costsOrderId === order.orderId && (
+                  <OrderCostsPanel
+                    costs={costsByOrder[order.orderId] ?? []}
+                    costType={costType}
+                    setCostType={setCostType}
+                    costCurrency={costCurrency}
+                    setCostCurrency={setCostCurrency}
+                    costAmount={costAmount}
+                    setCostAmount={setCostAmount}
+                    costNote={costNote}
+                    setCostNote={setCostNote}
+                    addingCost={addingCost}
+                    onAdd={() => void handleAddCost(order.orderId)}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop: table */}
+          <div className="hidden table-wrap sm:block">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Buyer</th>
+                  <th>Currency</th>
+                  <th>Status</th>
+                  <th>Age</th>
+                  <th>Payment</th>
+                  <th>Tax</th>
+                  <th>Total</th>
+                  <th>Margin</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {orders.map((order) => (
+                  <Fragment key={order.orderId}>
+                    <tr>
+                      <td className="text-muted font-mono text-sm">{orderLabel(order.orderId)}</td>
+                      <td>{buyerName(order.buyerId)}</td>
+                      <td>
+                        {order.currency ?? 'CAD'}
+                        {order.currency === 'USD' && order.fxRate != null && (
+                          <span className="text-muted text-sm"> @{order.fxRate}</span>
+                        )}
+                      </td>
+                      <td>
+                        <SalesOrderStatusBadge status={order.status} />
+                      </td>
+                      <td>
+                        {order.status === 'quoted' ? (
+                          <span className={quoteAgeDays(order) >= 7 ? 'text-danger' : undefined}>
+                            {quoteAgeDays(order)}d
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td>{order.paymentMethod ?? '—'}</td>
+                      <td>
+                        <Money amount={order.tax} size="md" />
+                      </td>
+                      <td>
+                        <Money amount={order.total} size="md" />
+                      </td>
+                      <td>
+                        <Money amount={margin(order)} size="md" />
+                      </td>
+                      <td>
+                        {order.status === 'quoted' && (
                           <button
                             type="button"
-                            disabled={downloadingId === order.orderId}
-                            onClick={() => void handleDownloadInvoice(order.orderId)}
+                            disabled={cancellingId === order.orderId}
+                            onClick={() => void handleCancelQuote(order.orderId)}
                             className="btn-secondary btn-sm"
                           >
-                            {downloadingId === order.orderId ? '…' : 'Download invoice'}
+                            {cancellingId === order.orderId ? '…' : 'Cancel quote'}
                           </button>
-                          {order.confirmedAt && (
-                            <button
-                              type="button"
-                              disabled={reprintingId === order.orderId}
-                              onClick={() => void handleReprint(order)}
-                              className="btn-secondary btn-sm"
-                            >
-                              {reprintingId === order.orderId ? '…' : 'Reprint receipt'}
+                        )}
+                        {order.status !== 'quoted' && order.status !== 'cancelled' && (
+                          <div className="flex items-center justify-end gap-1">
+                            <button type="button" onClick={() => onReturn(order)} className="btn-secondary btn-sm">
+                              Process return
                             </button>
-                          )}
-                          <button type="button" onClick={() => onReturn(order)} className="btn-secondary btn-sm">
-                            Process return
-                          </button>
-                          {(REALIZED_ORDER_STATUSES as readonly string[]).includes(order.status) && (
-                            <button
-                              type="button"
-                              onClick={() => void toggleCosts(order.orderId)}
-                              className="btn-secondary btn-sm"
-                            >
-                              {costsOrderId === order.orderId ? 'Hide costs' : 'Costs'}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                  {costsOrderId === order.orderId && (
-                    <tr key={`${order.orderId}-costs`}>
-                      <td colSpan={10}>
-                        <div className="card m-2 flex flex-col gap-3 p-3">
-                          {(costsByOrder[order.orderId] ?? []).length === 0 ? (
-                            <p className="text-muted text-sm">No costs recorded yet.</p>
-                          ) : (
-                            <ul className="flex flex-col gap-1 text-sm">
-                              {(costsByOrder[order.orderId] ?? []).map((cost) => (
-                                <li key={cost.costId} className="flex justify-between gap-4">
-                                  <span>
-                                    {cost.type} — {cost.note || 'no note'}
-                                  </span>
-                                  <span className={cost.amountCAD < 0 ? 'text-danger' : undefined}>
-                                    {formatCents(cost.amountCAD)}
-                                    {cost.currency === 'USD' && ` ($${(cost.amount / 100).toFixed(2)} USD)`}
-                                  </span>
-                                </li>
-                              ))}
-                              <li className="flex justify-between gap-4 border-t border-slate-200 pt-1 font-semibold dark:border-slate-800">
-                                <span>Total</span>
-                                <span>
-                                  {formatCents(
-                                    (costsByOrder[order.orderId] ?? []).reduce((sum, c) => sum + c.amountCAD, 0) as Cents,
-                                  )}
-                                </span>
-                              </li>
-                            </ul>
-                          )}
-
-                          <div className="flex flex-wrap items-end gap-2">
-                            <label className="field">
-                              Type
-                              <select
-                                value={costType}
-                                onChange={(e) => setCostType(e.target.value as OrderCostType)}
-                                className="select"
-                              >
-                                {COST_TYPES.map((t) => (
-                                  <option key={t} value={t}>
-                                    {t}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            <label className="field">
-                              Currency
-                              <select
-                                value={costCurrency}
-                                onChange={(e) => setCostCurrency(e.target.value as 'CAD' | 'USD')}
-                                className="select"
-                              >
-                                <option value="CAD">CAD</option>
-                                <option value="USD">USD</option>
-                              </select>
-                            </label>
-                            <label className="field">
-                              Amount
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={costAmount}
-                                onChange={(e) => setCostAmount(e.target.value)}
-                                className="input"
-                                placeholder="0.00"
-                              />
-                            </label>
-                            <label className="field grow">
-                              Note
-                              <input
-                                value={costNote}
-                                onChange={(e) => setCostNote(e.target.value)}
-                                className="input"
-                                placeholder="Optional"
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              disabled={addingCost || costAmount.trim() === ''}
-                              onClick={() => void handleAddCost(order.orderId)}
-                              className="btn-primary btn-sm"
-                            >
-                              {addingCost ? '…' : 'Add cost'}
-                            </button>
+                            <OverflowMenu
+                              items={[
+                                {
+                                  label: downloadingId === order.orderId ? 'Downloading…' : 'Download invoice',
+                                  onSelect: () => void handleDownloadInvoice(order.orderId),
+                                  disabled: downloadingId === order.orderId,
+                                },
+                                ...(order.confirmedAt
+                                  ? [
+                                      {
+                                        label: reprintingId === order.orderId ? 'Reprinting…' : 'Reprint receipt',
+                                        onSelect: () => void handleReprint(order),
+                                        disabled: reprintingId === order.orderId,
+                                      },
+                                    ]
+                                  : []),
+                                ...((REALIZED_ORDER_STATUSES as readonly string[]).includes(order.status)
+                                  ? [
+                                      {
+                                        label: costsOrderId === order.orderId ? 'Hide costs' : 'Costs',
+                                        onSelect: () => void toggleCosts(order.orderId),
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            />
                           </div>
-                        </div>
+                        )}
                       </td>
                     </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    {costsOrderId === order.orderId && (
+                      <tr key={`${order.orderId}-costs`}>
+                        <td colSpan={10}>
+                          <OrderCostsPanel
+                            costs={costsByOrder[order.orderId] ?? []}
+                            costType={costType}
+                            setCostType={setCostType}
+                            costCurrency={costCurrency}
+                            setCostCurrency={setCostCurrency}
+                            costAmount={costAmount}
+                            setCostAmount={setCostAmount}
+                            costNote={costNote}
+                            setCostNote={setCostNote}
+                            addingCost={addingCost}
+                            onAdd={() => void handleAddCost(order.orderId)}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
+    </div>
+  )
+}
+
+function OrderCostsPanel({
+  costs,
+  costType,
+  setCostType,
+  costCurrency,
+  setCostCurrency,
+  costAmount,
+  setCostAmount,
+  costNote,
+  setCostNote,
+  addingCost,
+  onAdd,
+}: {
+  costs: OrderCost[]
+  costType: OrderCostType
+  setCostType: (t: OrderCostType) => void
+  costCurrency: 'CAD' | 'USD'
+  setCostCurrency: (c: 'CAD' | 'USD') => void
+  costAmount: string
+  setCostAmount: (v: string) => void
+  costNote: string
+  setCostNote: (v: string) => void
+  addingCost: boolean
+  onAdd: () => void
+}) {
+  return (
+    <div className="card m-2 flex flex-col gap-3 p-3">
+      {costs.length === 0 ? (
+        <p className="text-muted text-sm">No costs recorded yet.</p>
+      ) : (
+        <ul className="flex flex-col gap-1 text-sm">
+          {costs.map((cost) => (
+            <li key={cost.costId} className="flex justify-between gap-4">
+              <span>
+                {cost.type} — {cost.note || 'no note'}
+              </span>
+              <span className={cost.amountCAD < 0 ? 'text-danger' : undefined}>
+                <Money amount={cost.amountCAD} size="sm" />
+                {cost.currency === 'USD' && ` ($${(cost.amount / 100).toFixed(2)} USD)`}
+              </span>
+            </li>
+          ))}
+          <li className="flex justify-between gap-4 border-t border-slate-200 pt-1 font-semibold dark:border-slate-800">
+            <span>Total</span>
+            <Money amount={costs.reduce((sum, c) => sum + c.amountCAD, 0) as Cents} size="sm" />
+          </li>
+        </ul>
+      )}
+
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="field">
+          Type
+          <select value={costType} onChange={(e) => setCostType(e.target.value as OrderCostType)} className="select">
+            {COST_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Currency
+          <select
+            value={costCurrency}
+            onChange={(e) => setCostCurrency(e.target.value as 'CAD' | 'USD')}
+            className="select"
+          >
+            <option value="CAD">CAD</option>
+            <option value="USD">USD</option>
+          </select>
+        </label>
+        <label className="field">
+          Amount
+          <input
+            type="number"
+            step="0.01"
+            value={costAmount}
+            onChange={(e) => setCostAmount(e.target.value)}
+            className="input"
+            placeholder="0.00"
+          />
+        </label>
+        <label className="field grow">
+          Note
+          <input value={costNote} onChange={(e) => setCostNote(e.target.value)} className="input" placeholder="Optional" />
+        </label>
+        <button type="button" disabled={addingCost || costAmount.trim() === ''} onClick={onAdd} className="btn-primary btn-sm">
+          {addingCost ? '…' : 'Add cost'}
+        </button>
+      </div>
     </div>
   )
 }

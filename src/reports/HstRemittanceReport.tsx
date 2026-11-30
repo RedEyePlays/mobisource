@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
 import { hstRemittanceReport } from './aggregations'
-import type { BulkReceipt, Cents, Expense, SalesOrder } from '../types'
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import Money from '../components/Money'
+import type { BulkReceipt, Expense, SalesOrder } from '../types'
 
 type Grouping = 'month' | 'quarter'
+type RemittanceRow = ReturnType<typeof hstRemittanceReport>['byMonth'][number]
 
 export default function HstRemittanceReport({
   salesOrders,
@@ -29,6 +29,22 @@ export default function HstRemittanceReport({
 
   const rows = grouping === 'month' ? report.byMonth : report.byQuarter
 
+  const columns: DataListColumn<RemittanceRow>[] = [
+    { key: 'period', header: 'Period', cardTitle: true, cell: (row) => row.period },
+    {
+      key: 'collected',
+      header: 'HST collected',
+      cell: (row) => <Money amount={row.hstCollected} size="sm" />,
+    },
+    { key: 'paid', header: 'HST paid (ITCs)', cell: (row) => <Money amount={row.hstPaid} size="sm" /> },
+    {
+      key: 'net',
+      header: 'Net owing',
+      className: 'num-md',
+      cell: (row) => <Money amount={row.netOwing} size="sm" />,
+    },
+  ]
+
   return (
     <div>
       <div className="mb-4 flex gap-2">
@@ -46,34 +62,7 @@ export default function HstRemittanceReport({
         </button>
       </div>
 
-      {rows.length === 0 ? (
-        <p className="empty-state">No HST activity yet.</p>
-      ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>Period</th>
-                <th>HST collected</th>
-                <th>HST paid (ITCs)</th>
-                <th>Net owing</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.period}>
-                  <td>{row.period}</td>
-                  <td>{formatCents(row.hstCollected)}</td>
-                  <td>{formatCents(row.hstPaid)}</td>
-                  <td>
-                    <span className="num-md">{formatCents(row.netOwing)}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataList items={rows} getRowKey={(row) => row.period} columns={columns} emptyMessage="No HST activity yet." />
     </div>
   )
 }

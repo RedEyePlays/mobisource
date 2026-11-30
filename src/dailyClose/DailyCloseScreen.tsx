@@ -4,11 +4,9 @@ import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
 import { todayWindow } from './dayWindow'
 import { orderPayments } from '../pos/orderPayments'
+import PageHeader from '../components/PageHeader'
+import Money from '../components/Money'
 import type { Cents, DailyClose, SalesOrder } from '../types'
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
 
 interface CloseDayResult {
   date: string
@@ -124,29 +122,29 @@ export default function DailyCloseScreen() {
   if (closed) {
     return (
       <div className="mx-auto max-w-md p-4 sm:p-6">
-        <h2 className="page-title mb-4">{closed.date} — closed</h2>
+        <PageHeader title={`${closed.date} — closed`} />
         <div className="card flex flex-col gap-3 p-4">
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Cash sales</span>
-            <span className="num-md">{formatCents(closed.cashSalesTotal)}</span>
+            <Money amount={closed.cashSalesTotal} size="md" />
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Card sales</span>
-            <span className="num-md">{formatCents(closed.cardSalesTotal)}</span>
+            <Money amount={closed.cardSalesTotal} size="md" />
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">e-Transfer sales</span>
-            <span className="num-md">{formatCents(closed.eTransferSalesTotal)}</span>
+            <Money amount={closed.eTransferSalesTotal} size="md" />
           </div>
           <div className="flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
             <span className="text-muted text-sm">Counted cash</span>
-            <span className="num-md">{formatCents(closed.countedCash)}</span>
+            <Money amount={closed.countedCash} size="md" />
           </div>
           <div className="flex items-center justify-between">
             <span className="section-title">Variance</span>
-            <span className={closed.cashVariance !== 0 ? 'num-hero text-danger' : 'num-hero'}>
+            <span className={closed.cashVariance !== 0 ? 'text-danger' : undefined}>
               {closed.cashVariance > 0 ? '+' : ''}
-              {formatCents(closed.cashVariance)}
+              <Money amount={closed.cashVariance} size="hero" />
             </span>
           </div>
         </div>
@@ -156,21 +154,30 @@ export default function DailyCloseScreen() {
 
   return (
     <div className="mx-auto max-w-md p-4 sm:p-6">
-      <h2 className="page-title mb-4">Daily close — {dayWindow.date}</h2>
+      <PageHeader title="Daily close" subtitle={dayWindow.date} />
 
       <div className="card mb-4 flex flex-col gap-3 p-4">
-        <div className="flex items-center justify-between">
-          <span className="text-muted text-sm">Cash sales</span>
-          <span className="num-md">{loadingPreview ? '…' : formatCents(preview!.cash)}</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-muted text-sm">Card sales</span>
-          <span className="num-md">{loadingPreview ? '…' : formatCents(preview!.card)}</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-muted text-sm">e-Transfer sales</span>
-          <span className="num-md">{loadingPreview ? '…' : formatCents(preview!.eTransfer)}</span>
-        </div>
+        {loadingPreview ? (
+          <div className="loading-state">
+            <span className="spinner" />
+            Loading today's sales…
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between">
+              <span className="text-muted text-sm">Cash sales</span>
+              <Money amount={preview!.cash} size="md" />
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-muted text-sm">Card sales</span>
+              <Money amount={preview!.card} size="md" />
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-muted text-sm">e-Transfer sales</span>
+              <Money amount={preview!.eTransfer} size="md" />
+            </div>
+          </>
+        )}
       </div>
 
       <label className="field mb-3">
@@ -189,9 +196,9 @@ export default function DailyCloseScreen() {
       {variance != null && (
         <div className="mb-4 flex items-center justify-between">
           <span className="text-muted text-sm">Variance</span>
-          <span className={variance !== 0 ? 'num-md text-danger' : 'num-md'}>
+          <span className={variance !== 0 ? 'text-danger' : undefined}>
             {variance > 0 ? '+' : ''}
-            {formatCents(variance as Cents)}
+            <Money amount={variance as Cents} size="md" />
           </span>
         </div>
       )}

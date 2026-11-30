@@ -1,15 +1,11 @@
 import { useEffect, useState } from 'react'
 import { collection, getDocs, orderBy, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
+import PageHeader from '../components/PageHeader'
+import Money, { formatMoney } from '../components/Money'
+import EmptyState from '../components/EmptyState'
+import { formatDate, modelLabel } from '../lib/labels'
 import type { Donor, PhoneBatch } from '../types'
-
-function formatCents(cents: number) {
-  return `$${(cents / 100).toFixed(2)}`
-}
-
-function formatDate(timestamp: PhoneBatch['purchaseDate']) {
-  return timestamp.toDate().toISOString().slice(0, 10)
-}
 
 export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
   const [batches, setBatches] = useState<PhoneBatch[]>([])
@@ -54,17 +50,19 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
 
   return (
     <div className="p-4 sm:p-6">
-      <div className="page-header">
-        <h2 className="page-title">Phone batches</h2>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
-            Refresh
-          </button>
-          <button onClick={onCreate} className="btn-primary btn-sm">
-            Receive batch
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Phone batches"
+        action={
+          <>
+            <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
+              Refresh
+            </button>
+            <button onClick={onCreate} className="btn-primary btn-sm">
+              Receive batch
+            </button>
+          </>
+        }
+      />
 
       {loading ? (
         <div className="loading-state">
@@ -72,7 +70,14 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
           Loading…
         </div>
       ) : batches.length === 0 ? (
-        <p className="empty-state">No phone batches yet.</p>
+        <EmptyState
+          message="No phone batches yet."
+          action={
+            <button onClick={onCreate} className="btn-primary btn-sm">
+              Receive batch
+            </button>
+          }
+        />
       ) : (
         <div className="flex flex-col gap-3">
           {batches.map((batch) => (
@@ -81,46 +86,37 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
                 onClick={() => toggleExpand(batch.batchId)}
                 className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
               >
-                <div>
-                  <div className="font-medium">{formatDate(batch.purchaseDate)} · {batch.supplierName}</div>
+                <div className="min-w-0">
+                  <div className="truncate font-medium">
+                    {formatDate(batch.purchaseDate.toDate())} · {batch.supplierName}
+                  </div>
                   <div className="text-muted text-sm">
                     {batch.phoneCount} {batch.phoneCount === 1 ? 'phone' : 'phones'}
-                    {batch.currency === 'USD' && ` · ${formatCents(batch.totalPaid)} USD @ ${batch.fxRate}`}
+                    {batch.currency === 'USD' && ` · ${formatMoney(batch.totalPaid)} USD @ ${batch.fxRate}`}
                   </div>
                 </div>
-                <span className="num-md">{formatCents(batch.totalCAD)}</span>
+                <Money amount={batch.totalCAD} size="md" />
               </button>
 
               {expandedBatchId === batch.batchId && (
-                <div className="mt-3 border-t border-slate-200 pt-3 dark:border-slate-800">
+                <div className="mt-3 flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
                   {loadingPhones && !phonesByBatch[batch.batchId] ? (
                     <div className="loading-state">
                       <span className="spinner" />
                       Loading…
                     </div>
                   ) : (
-                    <div className="table-wrap">
-                      <table className="table-base">
-                        <thead>
-                          <tr>
-                            <th>Model</th>
-                            <th>IMEI</th>
-                            <th>Grade</th>
-                            <th>Cost</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(phonesByBatch[batch.batchId] ?? []).map((donor) => (
-                            <tr key={donor.id}>
-                              <td>{donor.model}</td>
-                              <td className="font-mono text-sm">{donor.imei || donor.imeiBlankReason}</td>
-                              <td>{donor.condition}</td>
-                              <td className="num-md">{formatCents(donor.purchaseCost)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    (phonesByBatch[batch.batchId] ?? []).map((donor) => (
+                      <div key={donor.id} className="data-card-row">
+                        <span className="min-w-0 truncate">
+                          {modelLabel(donor.model)}
+                          <span className="text-muted ml-2 text-xs">
+                            {donor.imei || donor.imeiBlankReason} · Grade {donor.condition}
+                          </span>
+                        </span>
+                        <Money amount={donor.purchaseCost} size="sm" />
+                      </div>
+                    ))
                   )}
                 </div>
               )}

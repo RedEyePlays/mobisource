@@ -1,10 +1,19 @@
 import { Fragment, useEffect, useState } from 'react'
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
-import type { Cents, Donor, Teardown } from '../types'
+import PageHeader from '../components/PageHeader'
+import Money from '../components/Money'
+import { DonorStatusBadge } from '../components/StatusBadge'
+import EmptyState from '../components/EmptyState'
+import { gradeLabel, modelLabel, partTypeLabel } from '../lib/labels'
+import { cents } from '../types'
+import type { Donor, Teardown } from '../types'
 
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
+/** `MS-{PART}-{MODEL}-{GRADE}-{SOURCE}` → "iPhone 14 Pro · Screen · Grade A" — same phrasing as skuLabel/skuDescription, from the code alone (no Sku doc loaded here). */
+function describeSkuCode(skuCode: string): string {
+  const [, part, model, grade] = skuCode.split('-')
+  if (!part || !model || !grade) return skuCode
+  return `${modelLabel(model)} · ${partTypeLabel(part)} · ${gradeLabel(grade)}`
 }
 
 function TeardownParts({ teardownId }: { teardownId: string }) {
@@ -30,41 +39,30 @@ function TeardownParts({ teardownId }: { teardownId: string }) {
   if (!teardown) return <p className="text-muted pl-4 text-sm">Teardown record not found.</p>
 
   return (
-    <div className="pb-3 pl-4 text-sm">
-      <div className="table-wrap">
-        <table className="table-base">
-          <thead>
-            <tr>
-              <th>SKU</th>
-              <th>Outcome</th>
-              <th>Allocated cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            {teardown.allocations.map((a) => (
-              <tr key={a.skuCode}>
-                <td className="font-mono">{a.skuCode}</td>
-                <td>sellable</td>
-                <td className="num-md">{formatCents(a.allocatedCost)}</td>
-              </tr>
-            ))}
-            {teardown.scrapped.map((s, i) => (
-              <tr key={`scrapped-${i}`}>
-                <td>{s.partType}</td>
-                <td>scrapped ({s.reason})</td>
-                <td className="num-md">$0.00</td>
-              </tr>
-            ))}
-            {teardown.notHarvested.map((n, i) => (
-              <tr key={`not-harvested-${i}`}>
-                <td className="text-muted">{n.partType}</td>
-                <td className="text-muted">not harvested</td>
-                <td className="text-muted">—</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+    <div className="flex flex-col gap-2 py-2 pl-0 text-sm sm:pl-4">
+      {teardown.allocations.map((a) => (
+        <div key={a.skuCode} className="data-card-row">
+          <span>
+            {describeSkuCode(a.skuCode)}
+            <span className="text-muted ml-2 font-mono text-xs">{a.skuCode}</span>
+          </span>
+          <Money amount={a.allocatedCost} size="sm" />
+        </div>
+      ))}
+      {teardown.scrapped.map((s, i) => (
+        <div key={`scrapped-${i}`} className="data-card-row">
+          <span>
+            {partTypeLabel(s.partType)} <span className="text-muted">— scrapped ({s.reason})</span>
+          </span>
+          <Money amount={cents(0)} size="sm" />
+        </div>
+      ))}
+      {teardown.notHarvested.map((n, i) => (
+        <div key={`not-harvested-${i}`} className="data-card-row">
+          <span className="text-muted">{partTypeLabel(n.partType)} — not harvested</span>
+          <span className="text-muted">—</span>
+        </div>
+      ))}
     </div>
   )
 }
@@ -95,17 +93,19 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
 
   return (
     <div className="p-4 sm:p-6">
-      <div className="page-header">
-        <h2 className="page-title">Donors</h2>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
-            Refresh
-          </button>
-          <button onClick={onIntake} className="btn-primary btn-sm">
-            Intake donor
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Donors"
+        action={
+          <>
+            <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
+              Refresh
+            </button>
+            <button onClick={onIntake} className="btn-primary btn-sm">
+              Intake donor
+            </button>
+          </>
+        }
+      />
 
       {loading ? (
         <div className="loading-state">
@@ -113,52 +113,102 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
           Loading…
         </div>
       ) : donors.length === 0 ? (
-        <p className="empty-state">No donors yet.</p>
+        <EmptyState
+          message="No donors yet."
+          action={
+            <button onClick={onIntake} className="btn-primary btn-sm">
+              Intake donor
+            </button>
+          }
+        />
       ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>Model</th>
-                <th>IMEI</th>
-                <th>Condition</th>
-                <th>Status</th>
-                <th>Purchase cost</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {donors.map((donor) => (
-                <Fragment key={donor.id}>
-                  <tr>
-                    <td>{donor.model}</td>
-                    <td>{donor.imei || `(blank — ${donor.imeiBlankReason})`}</td>
-                    <td>{donor.condition}</td>
-                    <td>{donor.status}</td>
-                    <td className="num-md">{formatCents(donor.purchaseCost)}</td>
-                    <td>
-                      {donor.status === 'tornDown' && (
-                        <button
-                          onClick={() => setExpandedId(expandedId === donor.id ? null : donor.id)}
-                          className="btn-secondary btn-sm"
-                        >
-                          {expandedId === donor.id ? 'Hide parts' : 'View parts'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                  {expandedId === donor.id && (
+        <>
+          {/* Phone: stacked cards */}
+          <div className="flex flex-col gap-3 sm:hidden">
+            {donors.map((donor) => (
+              <div key={donor.id} className="data-card">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-base font-semibold">{modelLabel(donor.model)}</p>
+                    <p className="text-muted truncate text-sm">
+                      {donor.imei || `No IMEI — ${donor.imeiBlankReason}`}
+                    </p>
+                  </div>
+                  <DonorStatusBadge status={donor.status} />
+                </div>
+                <div className="flex flex-col gap-1 border-t border-slate-100 pt-2 dark:border-slate-800/80">
+                  <div className="data-card-row">
+                    <span className="text-muted">Condition</span>
+                    <span>{donor.condition}</span>
+                  </div>
+                  <div className="data-card-row">
+                    <span className="text-muted">Purchase cost</span>
+                    <Money amount={donor.purchaseCost} size="sm" />
+                  </div>
+                </div>
+                {donor.status === 'tornDown' && (
+                  <button
+                    onClick={() => setExpandedId(expandedId === donor.id ? null : donor.id)}
+                    className="btn-secondary btn-sm self-start"
+                  >
+                    {expandedId === donor.id ? 'Hide parts' : 'View parts'}
+                  </button>
+                )}
+                {expandedId === donor.id && <TeardownParts teardownId={donor.teardownId} />}
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop: table */}
+          <div className="hidden table-wrap sm:block">
+            <table className="table-base">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>IMEI</th>
+                  <th>Condition</th>
+                  <th>Status</th>
+                  <th>Purchase cost</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {donors.map((donor) => (
+                  <Fragment key={donor.id}>
                     <tr>
-                      <td colSpan={6}>
-                        <TeardownParts teardownId={donor.teardownId} />
+                      <td>{modelLabel(donor.model)}</td>
+                      <td>{donor.imei || `(blank — ${donor.imeiBlankReason})`}</td>
+                      <td>{donor.condition}</td>
+                      <td>
+                        <DonorStatusBadge status={donor.status} />
+                      </td>
+                      <td>
+                        <Money amount={donor.purchaseCost} size="md" />
+                      </td>
+                      <td>
+                        {donor.status === 'tornDown' && (
+                          <button
+                            onClick={() => setExpandedId(expandedId === donor.id ? null : donor.id)}
+                            className="btn-secondary btn-sm"
+                          >
+                            {expandedId === donor.id ? 'Hide parts' : 'View parts'}
+                          </button>
+                        )}
                       </td>
                     </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    {expandedId === donor.id && (
+                      <tr>
+                        <td colSpan={6}>
+                          <TeardownParts teardownId={donor.teardownId} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </div>
   )

@@ -11,11 +11,13 @@ import { resolveLinePrice } from './resolveLinePrice'
 import { calculateTax } from './calculateTax'
 import { currentTaxRateBps } from './taxRate'
 import type { DatedRate } from './taxRate'
-import { skuDescription } from './skuDescription'
+import { skuLabel } from '../lib/labels'
 import { buildReceiptFromOrder } from './receiptFromOrder'
 import Cart from './Cart'
 import Receipt from './Receipt'
 import type { ReceiptData } from './Receipt'
+import PageHeader from '../components/PageHeader'
+import Money from '../components/Money'
 import { cents } from '../types'
 import type { Buyer, Cents, OrderLine, PaymentMethod, SalesOrder, Sku, StockItem, TaxConfig } from '../types'
 
@@ -678,8 +680,8 @@ export default function PosScreen() {
   const hasSomethingToCheckOut = cart.length > 0 || resumedOrder != null
 
   return (
-    <div className="mx-auto max-w-2xl p-4 pb-40 sm:p-6">
-      <h2 className="page-title mb-4">Sell</h2>
+    <div className="mx-auto max-w-5xl p-4 pb-40 sm:p-6 lg:pb-6">
+      <PageHeader title="Sell" />
 
       {parkedMessage && (
         <p className="banner-success mb-4">
@@ -690,360 +692,379 @@ export default function PosScreen() {
         </p>
       )}
 
-      {/* Buyer */}
-      <div className="card mb-4 p-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="eyebrow">Buyer</p>
-            <p className="text-base font-semibold">{buyer.name}</p>
-            <p className="text-muted text-sm">{buyer.type === 'retail' ? 'Retail pricing' : `${buyer.tier} tier`}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setBuyerPickerOpen((v) => !v)
-              void loadAllBuyers()
-            }}
-            className="btn-secondary btn-sm"
-          >
-            Change buyer
-          </button>
-        </div>
-        {buyerPickerOpen && (
-          <div className="mt-3 flex flex-col gap-2">
-            <input
-              value={buyerQuery}
-              onChange={(e) => setBuyerQuery(e.target.value)}
-              placeholder="Search buyers"
-              className="input min-h-9 py-1 text-sm"
-            />
-            <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
-              {walkInBuyer && (
-                <button
-                  type="button"
-                  onClick={() => selectBuyer(walkInBuyer)}
-                  className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left text-sm"
-                >
-                  Walk-in (retail)
-                </button>
-              )}
-              {(allBuyers ?? [])
-                .filter((b) => b.name.toLowerCase().includes(buyerQuery.trim().toLowerCase()))
-                .slice(0, 20)
-                .map((b) => (
-                  <button
-                    type="button"
-                    key={b.buyerId}
-                    onClick={() => selectBuyer(b)}
-                    className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left text-sm"
-                  >
-                    {b.name} ({b.tier})
-                  </button>
-                ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {resumeError && <p className="banner-danger mb-4">{resumeError}</p>}
-
-      {resumedOrder && (
-        <div className="card mb-4 flex flex-col gap-2 p-3">
-          <p className="eyebrow">Resuming parked sale</p>
-          <div className="table-wrap">
-            <table className="table-base">
-              <thead>
-                <tr>
-                  <th>SKU</th>
-                  <th>Qty</th>
-                  <th>Price</th>
-                </tr>
-              </thead>
-              <tbody>
-                {resumedOrder.lines.map((line, i) => (
-                  <tr key={`${line.skuCode}-${i}`}>
-                    <td className="font-mono text-sm">{line.skuCode}</td>
-                    <td>{line.qty}</td>
-                    <td className="num-md">{formatCents(cents(line.unitPrice * line.qty))}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <button
-            type="button"
-            disabled={cancellingResumed}
-            onClick={() => void handleCancelResumed()}
-            className="btn-secondary btn-sm self-start"
-          >
-            {cancellingResumed ? '…' : 'Cancel parked sale'}
-          </button>
-        </div>
-      )}
-
-      {!resumedOrder && parkedOrders.length > 0 && (
-        <div className="card mb-4 flex flex-col gap-2 p-3">
-          <p className="eyebrow">Parked sales</p>
-          <div className="table-wrap">
-            <table className="table-base">
-              <thead>
-                <tr>
-                  <th>Age</th>
-                  <th>Items</th>
-                  <th>Total</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {parkedOrders.map((order) => (
-                  <tr key={order.orderId}>
-                    <td className={parkedAgeDays(order) >= 7 ? 'text-danger' : undefined}>
-                      {parkedAgeDays(order)}d
-                    </td>
-                    <td>{order.lines.reduce((sum, line) => sum + line.qty, 0)}</td>
-                    <td className="num-md">{formatCents(order.total)}</td>
-                    <td>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          disabled={resumingOrderId === order.orderId}
-                          onClick={() => void loadResumeOrder(order.orderId)}
-                          className="btn-secondary btn-sm"
-                        >
-                          {resumingOrderId === order.orderId ? '…' : 'Resume'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={cancellingParkedId === order.orderId}
-                          onClick={() => void handleCancelParked(order.orderId)}
-                          className="btn-secondary btn-sm"
-                        >
-                          {cancellingParkedId === order.orderId ? '…' : 'Cancel'}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Quick-add */}
-      {!resumedOrder && quickAddSkus.length > 0 && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          {quickAddSkus.map((sku) => (
-            <button
-              key={sku.skuCode}
-              type="button"
-              onClick={() => void handleQuickAdd(sku)}
-              className="btn-secondary px-4 py-3 text-base"
-            >
-              {skuDescription(sku)}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {!resumedOrder && (
-      <>
-      {/* Scan */}
-      <form onSubmit={handleScanSubmit} className="mb-2 flex gap-2">
-        <input
-          ref={scanInputRef}
-          value={scanValue}
-          onChange={(e) => setScanValue(e.target.value)}
-          placeholder="Scan a label, barcode, or type a SKU number…"
-          autoFocus
-          className="input"
-          disabled={resolving}
-        />
-        <button type="submit" disabled={resolving} className="btn-primary">
-          {resolving ? '…' : 'Add'}
-        </button>
-      </form>
-      <button type="button" onClick={() => setSearchOpen((v) => !v)} className="text-muted mb-3 text-sm">
-        {searchOpen ? 'Hide search' : 'Search SKUs manually'}
-      </button>
-      {scanError && <p className="banner-danger mb-3">{scanError}</p>}
-
-      {searchOpen && (
-        <div className="card mb-4 p-3">
-          <input
-            value={searchQuery}
-            onChange={(e) => void handleSearchChange(e.target.value)}
-            placeholder="Search by SKU code, number, or name"
-            autoFocus
-            className="input mb-2"
-          />
-          <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
-            {searchResults.map((sku) => (
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        {/* Left pane: buyer, parked sales, quick-add, scan/search */}
+        <div className="flex flex-col gap-4 lg:w-[360px] lg:shrink-0">
+          <div className="card p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="eyebrow">Buyer</p>
+                <p className="text-base font-semibold">{buyer.name}</p>
+                <p className="text-muted text-sm">
+                  {buyer.type === 'retail' ? 'Retail pricing' : `${buyer.tier} tier`}
+                </p>
+              </div>
               <button
-                key={sku.skuCode}
-                type="button"
-                onClick={() => void handleSearchPick(sku)}
-                className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left"
-              >
-                <div className="font-mono text-sm">
-                  #{sku.skuNumber ?? '—'} · {sku.skuCode}
-                </div>
-                <div className="text-muted text-xs">{skuDescription(sku)}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {picker && (
-        <div className="card mb-4 p-3">
-          <p className="mb-2 text-sm">Multiple {picker.sku.skuCode} in stock — pick one:</p>
-          <div className="flex flex-col gap-1">
-            {picker.items.map((item) => (
-              <button
-                key={item.itemId}
                 type="button"
                 onClick={() => {
-                  addItem(item, picker.sku)
-                  setPicker(null)
+                  setBuyerPickerOpen((v) => !v)
+                  void loadAllBuyers()
                 }}
-                className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left text-sm"
+                className="btn-secondary btn-sm"
               >
-                Grade {item.grade} · {item.itemId}
+                Change buyer
               </button>
-            ))}
-          </div>
-          <button type="button" onClick={() => setPicker(null)} className="text-muted mt-2 text-sm">
-            Cancel
-          </button>
-        </div>
-      )}
-
-      <Cart lines={cart} buyer={buyer} onRemove={removeLine} onQtyChange={changeQty} />
-
-      {cart.length > 0 && (
-        <>
-          <button
-            type="button"
-            onClick={() => setDiscountOpen((v) => !v)}
-            className="text-muted mt-3 text-sm"
-          >
-            {discountOpen ? 'Hide discounts' : 'Apply a discount'}
-          </button>
-
-          {discountOpen && (
-            <div className="card mt-2 flex flex-col gap-3 p-3">
-              <p className="section-title">Line overrides</p>
-              {cart.map((line) => {
-                const key = cartLineKey(line)
-                const override = lineOverrides[key]
-                return (
-                  <div key={key} className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-sm">{skuDescription(line.sku)}</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      placeholder="New price"
-                      value={override?.unitPriceStr ?? ''}
-                      onChange={(e) => setLineOverride(key, { unitPriceStr: e.target.value })}
-                      className="input min-h-9 w-24 py-1 text-sm"
-                    />
-                    {override && override.unitPriceStr.trim() !== '' && (
-                      <>
-                        <select
-                          value={override.reason}
-                          onChange={(e) => setLineOverride(key, { reason: e.target.value })}
-                          className="select min-h-9 py-1 text-sm"
-                        >
-                          <option value="">Reason…</option>
-                          {DISCOUNT_REASONS.map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>
-                        <button type="button" onClick={() => clearLineOverride(key)} className="text-danger text-xs">
-                          Clear
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )
-              })}
-
-              <p className="section-title">Whole-sale discount</p>
-              <div className="flex items-center gap-2">
-                <select
-                  value={saleDiscountType}
-                  onChange={(e) => setSaleDiscountType(e.target.value as 'amount' | 'percent')}
-                  className="select min-h-9 py-1 text-sm"
-                >
-                  <option value="amount">$ off</option>
-                  <option value="percent">% off</option>
-                </select>
+            </div>
+            {buyerPickerOpen && (
+              <div className="mt-3 flex flex-col gap-2">
                 <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={saleDiscountValue}
-                  onChange={(e) => setSaleDiscountValue(e.target.value)}
-                  className="input min-h-9 w-24 py-1 text-sm"
-                  placeholder={saleDiscountType === 'amount' ? '10.00' : '10'}
+                  value={buyerQuery}
+                  onChange={(e) => setBuyerQuery(e.target.value)}
+                  placeholder="Search buyers"
+                  className="input min-h-9 py-1 text-sm"
                 />
-                {saleDiscountValue.trim() !== '' && (
-                  <select
-                    value={saleDiscountReason}
-                    onChange={(e) => setSaleDiscountReason(e.target.value)}
-                    className="select min-h-9 py-1 text-sm"
-                  >
-                    <option value="">Reason…</option>
-                    {DISCOUNT_REASONS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
+                <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+                  {walkInBuyer && (
+                    <button
+                      type="button"
+                      onClick={() => selectBuyer(walkInBuyer)}
+                      className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left text-sm"
+                    >
+                      Walk-in (retail)
+                    </button>
+                  )}
+                  {(allBuyers ?? [])
+                    .filter((b) => b.name.toLowerCase().includes(buyerQuery.trim().toLowerCase()))
+                    .slice(0, 20)
+                    .map((b) => (
+                      <button
+                        type="button"
+                        key={b.buyerId}
+                        onClick={() => selectBuyer(b)}
+                        className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left text-sm"
+                      >
+                        {b.name} ({b.tier})
+                      </button>
                     ))}
-                  </select>
-                )}
+                </div>
               </div>
+            )}
+          </div>
 
+          {resumeError && <p className="banner-danger">{resumeError}</p>}
+
+          {resumedOrder && (
+            <div className="card flex flex-col gap-2 p-3">
+              <p className="eyebrow">Resuming parked sale</p>
+              <div className="table-wrap">
+                <table className="table-base">
+                  <thead>
+                    <tr>
+                      <th>SKU</th>
+                      <th>Qty</th>
+                      <th>Price</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {resumedOrder.lines.map((line, i) => (
+                      <tr key={`${line.skuCode}-${i}`}>
+                        <td className="font-mono text-sm">{line.skuCode}</td>
+                        <td>{line.qty}</td>
+                        <td className="num-md">{formatCents(cents(line.unitPrice * line.qty))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <button
+                type="button"
+                disabled={cancellingResumed}
+                onClick={() => void handleCancelResumed()}
+                className="btn-secondary btn-sm self-start"
+              >
+                {cancellingResumed ? '…' : 'Cancel parked sale'}
+              </button>
             </div>
           )}
-        </>
-      )}
-      </>
-      )}
 
-      {belowCostConfirm && (
-        <p className="banner-danger mt-3 text-sm">
-          {belowCostConfirm.skuCodes.join(', ')} {belowCostConfirm.skuCodes.length > 1 ? 'are' : 'is'} priced below
-          cost on this sale — tapping Charge again confirms that's intentional.
-        </p>
-      )}
-
-      {hasSomethingToCheckOut && (
-        <div className="action-bar">
-          <div className="mx-auto max-w-2xl">
-            {checkoutError && <p className="banner-danger mb-2">{checkoutError}</p>}
-            {!checkoutOpen ? (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCheckoutOpen(true)
-                    setPayments([{ method: 'cash', amountStr: (totalPreview / 100).toFixed(2) }])
-                  }}
-                  className="btn-primary btn-block flex-1 text-lg"
-                >
-                  Charge {formatCents(totalPreview)}
-                </button>
-                {!resumedOrder && (
-                  <button type="button" disabled={parking} onClick={() => void handlePark()} className="btn-secondary">
-                    {parking ? '…' : 'Park'}
-                  </button>
-                )}
+          {!resumedOrder && parkedOrders.length > 0 && (
+            <div className="card flex flex-col gap-2 p-3">
+              <p className="eyebrow">Parked sales</p>
+              <div className="table-wrap">
+                <table className="table-base">
+                  <thead>
+                    <tr>
+                      <th>Age</th>
+                      <th>Items</th>
+                      <th>Total</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parkedOrders.map((order) => (
+                      <tr key={order.orderId}>
+                        <td className={parkedAgeDays(order) >= 7 ? 'text-danger' : undefined}>
+                          {parkedAgeDays(order)}d
+                        </td>
+                        <td>{order.lines.reduce((sum, line) => sum + line.qty, 0)}</td>
+                        <td className="num-md">{formatCents(order.total)}</td>
+                        <td>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={resumingOrderId === order.orderId}
+                              onClick={() => void loadResumeOrder(order.orderId)}
+                              className="btn-secondary btn-sm"
+                            >
+                              {resumingOrderId === order.orderId ? '…' : 'Resume'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={cancellingParkedId === order.orderId}
+                              onClick={() => void handleCancelParked(order.orderId)}
+                              className="btn-secondary btn-sm"
+                            >
+                              {cancellingParkedId === order.orderId ? '…' : 'Cancel'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            ) : (
+            </div>
+          )}
+
+          {/* Quick-add */}
+          {!resumedOrder && quickAddSkus.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {quickAddSkus.map((sku) => (
+                <button
+                  key={sku.skuCode}
+                  type="button"
+                  onClick={() => void handleQuickAdd(sku)}
+                  className="btn-secondary px-4 py-3 text-base"
+                >
+                  {skuLabel(sku)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!resumedOrder && (
+            <div className="card flex flex-col gap-2 p-3">
+              {/* Scan */}
+              <form onSubmit={handleScanSubmit} className="flex gap-2">
+                <input
+                  ref={scanInputRef}
+                  value={scanValue}
+                  onChange={(e) => setScanValue(e.target.value)}
+                  placeholder="Scan a label, barcode, or type a SKU number…"
+                  autoFocus
+                  className="input"
+                  disabled={resolving}
+                />
+                <button type="submit" disabled={resolving} className="btn-primary">
+                  {resolving ? '…' : 'Add'}
+                </button>
+              </form>
+              <button type="button" onClick={() => setSearchOpen((v) => !v)} className="text-muted self-start text-sm">
+                {searchOpen ? 'Hide search' : 'Search SKUs manually'}
+              </button>
+              {scanError && <p className="banner-danger">{scanError}</p>}
+
+              {searchOpen && (
+                <div className="flex flex-col gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                  <input
+                    value={searchQuery}
+                    onChange={(e) => void handleSearchChange(e.target.value)}
+                    placeholder="Search by SKU code, number, or name"
+                    autoFocus
+                    className="input"
+                  />
+                  <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+                    {searchResults.map((sku) => (
+                      <button
+                        key={sku.skuCode}
+                        type="button"
+                        onClick={() => void handleSearchPick(sku)}
+                        className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left"
+                      >
+                        <div className="font-mono text-sm">
+                          #{sku.skuNumber ?? '—'} · {sku.skuCode}
+                        </div>
+                        <div className="text-muted text-xs">{skuLabel(sku)}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {picker && (
+                <div className="flex flex-col gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                  <p className="text-sm">Multiple {picker.sku.skuCode} in stock — pick one:</p>
+                  <div className="flex flex-col gap-1">
+                    {picker.items.map((item) => (
+                      <button
+                        key={item.itemId}
+                        type="button"
+                        onClick={() => {
+                          addItem(item, picker.sku)
+                          setPicker(null)
+                        }}
+                        className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left text-sm"
+                      >
+                        Grade {item.grade} · {item.itemId}
+                      </button>
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => setPicker(null)} className="text-muted self-start text-sm">
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right pane: cart + discounts */}
+        <div className="min-w-0 flex-1">
+          {!resumedOrder && (
+            <>
+              <Cart lines={cart} buyer={buyer} onRemove={removeLine} onQtyChange={changeQty} />
+
+              {cart.length > 0 && (
+                <>
+                  <button type="button" onClick={() => setDiscountOpen((v) => !v)} className="text-muted mt-3 text-sm">
+                    {discountOpen ? 'Hide discounts' : 'Apply a discount'}
+                  </button>
+
+                  {discountOpen && (
+                    <div className="card mt-2 flex flex-col gap-3 p-3">
+                      <p className="section-title">Line overrides</p>
+                      {cart.map((line) => {
+                        const key = cartLineKey(line)
+                        const override = lineOverrides[key]
+                        return (
+                          <div key={key} className="flex items-center gap-2">
+                            <span className="min-w-0 flex-1 truncate text-sm">{skuLabel(line.sku)}</span>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              placeholder="New price"
+                              value={override?.unitPriceStr ?? ''}
+                              onChange={(e) => setLineOverride(key, { unitPriceStr: e.target.value })}
+                              className="input min-h-9 w-24 py-1 text-sm"
+                            />
+                            {override && override.unitPriceStr.trim() !== '' && (
+                              <>
+                                <select
+                                  value={override.reason}
+                                  onChange={(e) => setLineOverride(key, { reason: e.target.value })}
+                                  className="select min-h-9 py-1 text-sm"
+                                >
+                                  <option value="">Reason…</option>
+                                  {DISCOUNT_REASONS.map((r) => (
+                                    <option key={r} value={r}>
+                                      {r}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => clearLineOverride(key)}
+                                  className="text-danger text-xs"
+                                >
+                                  Clear
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )
+                      })}
+
+                      <p className="section-title">Whole-sale discount</p>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={saleDiscountType}
+                          onChange={(e) => setSaleDiscountType(e.target.value as 'amount' | 'percent')}
+                          className="select min-h-9 py-1 text-sm"
+                        >
+                          <option value="amount">$ off</option>
+                          <option value="percent">% off</option>
+                        </select>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={saleDiscountValue}
+                          onChange={(e) => setSaleDiscountValue(e.target.value)}
+                          className="input min-h-9 w-24 py-1 text-sm"
+                          placeholder={saleDiscountType === 'amount' ? '10.00' : '10'}
+                        />
+                        {saleDiscountValue.trim() !== '' && (
+                          <select
+                            value={saleDiscountReason}
+                            onChange={(e) => setSaleDiscountReason(e.target.value)}
+                            className="select min-h-9 py-1 text-sm"
+                          >
+                            <option value="">Reason…</option>
+                            {DISCOUNT_REASONS.map((r) => (
+                              <option key={r} value={r}>
+                                {r}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {belowCostConfirm && (
+            <p className="banner-danger mt-3 text-sm">
+              {belowCostConfirm.skuCodes.join(', ')} {belowCostConfirm.skuCodes.length > 1 ? 'are' : 'is'} priced below
+              cost on this sale — tapping Charge again confirms that's intentional.
+            </p>
+          )}
+
+          {hasSomethingToCheckOut && (
+            <div className="action-bar lg:sticky lg:bottom-4 lg:mt-4 lg:rounded-2xl lg:border lg:border-slate-200 lg:bg-white lg:p-4 lg:shadow-lg lg:backdrop-blur-none dark:lg:border-slate-800 dark:lg:bg-slate-900">
+              <div className="mx-auto max-w-2xl lg:mx-0 lg:max-w-none">
+                {checkoutError && <p className="banner-danger mb-2">{checkoutError}</p>}
+                {!checkoutOpen ? (
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1">
+                      <p className="eyebrow">Total</p>
+                      <Money amount={totalPreview} size="hero" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCheckoutOpen(true)
+                        setPayments([{ method: 'cash', amountStr: (totalPreview / 100).toFixed(2) }])
+                      }}
+                      className="btn-primary flex-1 text-lg"
+                    >
+                      Charge
+                    </button>
+                    {!resumedOrder && (
+                      <button
+                        type="button"
+                        disabled={parking}
+                        onClick={() => void handlePark()}
+                        className="btn-secondary"
+                      >
+                        {parking ? '…' : 'Park'}
+                      </button>
+                    )}
+                  </div>
+                ) : (
               <div className="flex flex-col gap-2">
                 <label className="flex items-center gap-2 text-sm">
                   <input
@@ -1143,8 +1164,10 @@ export default function PosScreen() {
               </div>
             )}
           </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   )
 }

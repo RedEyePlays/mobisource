@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
 import { downloadCreditNotePdf } from './downloadCreditNote'
+import PageHeader from '../components/PageHeader'
+import Money from '../components/Money'
+import { orderLabel } from '../lib/labels'
 import type { Cents, OrderLine, ReturnDisposition, ReturnReason, SalesOrder } from '../types'
 
 const REASONS: readonly ReturnReason[] = ['DOA', 'wrongPart', 'changedMind']
@@ -19,10 +22,6 @@ interface ProcessReturnResult {
   subtotal: Cents
   tax: Cents
   total: Cents
-}
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
 }
 
 function lineKey(line: OrderLine): string {
@@ -90,7 +89,7 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
   if (result) {
     return (
       <div className="mx-auto max-w-lg p-4 sm:p-6">
-        <h2 className="page-title mb-4">Return processed</h2>
+        <PageHeader title="Return processed" />
         <div className="card mb-4 flex flex-col gap-3 p-4">
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Credit note</span>
@@ -98,15 +97,15 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Subtotal credited</span>
-            <span className="num-md">{formatCents(result.subtotal)}</span>
+            <Money amount={result.subtotal} size="md" />
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Tax reversed</span>
-            <span className="num-md">{formatCents(result.tax)}</span>
+            <Money amount={result.tax} size="md" />
           </div>
           <div className="flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
             <span className="section-title">Total credited</span>
-            <span className="num-hero">{formatCents(result.total)}</span>
+            <Money amount={result.total} size="hero" />
           </div>
         </div>
 
@@ -126,7 +125,7 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
 
   return (
     <div className="mx-auto max-w-2xl p-4 sm:p-6">
-      <h2 className="page-title mb-4">Process a return — order {order.orderId}</h2>
+      <PageHeader title="Process a return" subtitle={`Order ${orderLabel(order.orderId)}`} />
 
       <div className="table-wrap mb-4">
         <table className="table-base">

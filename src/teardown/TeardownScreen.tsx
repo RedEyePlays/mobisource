@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import DonorSearch from './DonorSearch'
 import TeardownChecklist from './TeardownChecklist'
+import { modelLabel } from '../lib/labels'
 import type { Donor } from '../types'
 
 export default function TeardownScreen() {
@@ -13,7 +14,7 @@ export default function TeardownScreen() {
         {justCompletedModel && (
           <div className="mx-auto max-w-lg px-4 pt-4">
             <div className="banner-success flex items-center justify-between">
-              <span>{justCompletedModel} torn down.</span>
+              <span>{modelLabel(justCompletedModel)} torn down.</span>
               <button onClick={() => setJustCompletedModel(null)} className="font-medium text-emerald-700 dark:text-emerald-300">
                 Dismiss
               </button>

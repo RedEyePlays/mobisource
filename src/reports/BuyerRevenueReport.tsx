@@ -1,42 +1,32 @@
 import { useMemo } from 'react'
 import { buyerRevenue } from './aggregations'
-import type { Buyer, Cents, SalesOrder } from '../types'
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import Money from '../components/Money'
+import type { Buyer, SalesOrder } from '../types'
 
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
+type BuyerRevenueRow = ReturnType<typeof buyerRevenue>[number]
 
 export default function BuyerRevenueReport({ salesOrders, buyers }: { salesOrders: SalesOrder[]; buyers: Buyer[] }) {
   const rows = useMemo(() => buyerRevenue(salesOrders, buyers), [salesOrders, buyers])
 
+  const columns: DataListColumn<BuyerRevenueRow>[] = [
+    { key: 'buyer', header: 'Buyer', cardTitle: true, cell: (row) => row.buyerName },
+    { key: 'orders', header: 'Orders', cell: (row) => row.orderCount },
+    {
+      key: 'revenue',
+      header: 'Revenue',
+      className: 'num-md',
+      cell: (row) => <Money amount={row.totalRevenue} size="sm" />,
+    },
+  ]
+
   return (
-    <div>
-      {rows.length === 0 ? (
-        <p className="empty-state">No realized revenue yet.</p>
-      ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>Buyer</th>
-                <th>Orders</th>
-                <th>Revenue</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.buyerId}>
-                  <td>{row.buyerName}</td>
-                  <td>{row.orderCount}</td>
-                  <td>
-                    <span className="num-md">{formatCents(row.totalRevenue)}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+    <DataList
+      items={rows}
+      getRowKey={(row) => row.buyerId}
+      columns={columns}
+      emptyMessage="No realized revenue yet."
+    />
   )
 }

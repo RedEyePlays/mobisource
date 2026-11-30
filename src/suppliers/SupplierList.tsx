@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import { collection, getDocs, orderBy, query } from 'firebase/firestore'
 import { db } from '../firebase'
+import PageHeader from '../components/PageHeader'
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import { ActiveBadge } from '../components/StatusBadge'
 import type { Supplier } from '../types'
 
 export default function SupplierList({
@@ -32,59 +36,42 @@ export default function SupplierList({
     }
   }, [refreshKey])
 
+  const columns: DataListColumn<Supplier>[] = [
+    { key: 'name', header: 'Name', cell: (s) => s.name, cardTitle: true },
+    { key: 'country', header: 'Country', cell: (s) => s.country, cardSubtitle: true },
+    { key: 'phone', header: 'Phone', cell: (s) => s.contact?.phone ?? '—' },
+    { key: 'email', header: 'Email', cell: (s) => s.contact?.email ?? '—' },
+    { key: 'active', header: 'Active', cell: (s) => <ActiveBadge active={s.active} /> },
+  ]
+
   return (
     <div className="p-4 sm:p-6">
-      <div className="page-header">
-        <h2 className="page-title">Suppliers</h2>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
-            Refresh
-          </button>
-          <button onClick={onCreate} className="btn-primary btn-sm">
-            New supplier
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Suppliers"
+        action={
+          <>
+            <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
+              Refresh
+            </button>
+            <button onClick={onCreate} className="btn-primary btn-sm">
+              New supplier
+            </button>
+          </>
+        }
+      />
 
-      {loading ? (
-        <div className="loading-state">
-          <span className="spinner" />
-          Loading…
-        </div>
-      ) : suppliers.length === 0 ? (
-        <p className="empty-state">No suppliers yet.</p>
-      ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Country</th>
-                <th>Phone</th>
-                <th>Email</th>
-                <th>Active</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {suppliers.map((supplier) => (
-                <tr key={supplier.supplierId}>
-                  <td>{supplier.name}</td>
-                  <td>{supplier.country}</td>
-                  <td>{supplier.contact?.phone ?? ''}</td>
-                  <td>{supplier.contact?.email ?? ''}</td>
-                  <td>{supplier.active ? 'yes' : 'no'}</td>
-                  <td>
-                    <button onClick={() => onEdit(supplier)} className="btn-secondary btn-sm">
-                      Edit
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataList
+        items={suppliers}
+        getRowKey={(s) => s.supplierId}
+        columns={columns}
+        loading={loading}
+        emptyMessage="No suppliers yet."
+        actions={(s) => (
+          <button onClick={() => onEdit(s)} className="btn-secondary btn-sm">
+            Edit
+          </button>
+        )}
+      />
     </div>
   )
 }

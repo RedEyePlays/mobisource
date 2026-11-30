@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import { collection, getDocs, orderBy, query } from 'firebase/firestore'
 import { db } from '../firebase'
+import PageHeader from '../components/PageHeader'
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import { BuyerTaxStatusBadge } from '../components/StatusBadge'
 import type { Buyer } from '../types'
 
 export default function BuyerList({ onCreate, onEdit }: { onCreate: () => void; onEdit: (buyer: Buyer) => void }) {
@@ -26,61 +30,43 @@ export default function BuyerList({ onCreate, onEdit }: { onCreate: () => void; 
     }
   }, [refreshKey])
 
+  const columns: DataListColumn<Buyer>[] = [
+    { key: 'name', header: 'Name', cell: (b) => b.name, cardTitle: true },
+    { key: 'type', header: 'Type', cell: (b) => b.type, cardSubtitle: true },
+    { key: 'tier', header: 'Tier', cell: (b) => b.tier },
+    { key: 'terms', header: 'Terms', cell: (b) => b.terms },
+    { key: 'tax', header: 'Tax', cell: (b) => <BuyerTaxStatusBadge status={b.taxStatus ?? 'taxable'} /> },
+    { key: 'country', header: 'Country', cell: (b) => b.country ?? 'CA', className: 'font-mono text-sm' },
+  ]
+
   return (
     <div className="p-4 sm:p-6">
-      <div className="page-header">
-        <h2 className="page-title">Buyers</h2>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
-            Refresh
-          </button>
-          <button onClick={onCreate} className="btn-primary btn-sm">
-            New buyer
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Buyers"
+        action={
+          <>
+            <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
+              Refresh
+            </button>
+            <button onClick={onCreate} className="btn-primary btn-sm">
+              New buyer
+            </button>
+          </>
+        }
+      />
 
-      {loading ? (
-        <div className="loading-state">
-          <span className="spinner" />
-          Loading…
-        </div>
-      ) : buyers.length === 0 ? (
-        <p className="empty-state">No buyers yet.</p>
-      ) : (
-        <div className="table-wrap">
-          <table className="table-base">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Type</th>
-                <th>Tier</th>
-                <th>Terms</th>
-                <th>Tax</th>
-                <th>Country</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {buyers.map((buyer) => (
-                <tr key={buyer.buyerId}>
-                  <td>{buyer.name}</td>
-                  <td>{buyer.type}</td>
-                  <td>{buyer.tier}</td>
-                  <td>{buyer.terms}</td>
-                  <td>{buyer.taxStatus ?? 'taxable'}</td>
-                  <td className="font-mono text-sm">{buyer.country ?? 'CA'}</td>
-                  <td>
-                    <button onClick={() => onEdit(buyer)} className="btn-secondary btn-sm">
-                      Edit
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataList
+        items={buyers}
+        getRowKey={(b) => b.buyerId}
+        columns={columns}
+        loading={loading}
+        emptyMessage="No buyers yet."
+        actions={(b) => (
+          <button onClick={() => onEdit(b)} className="btn-secondary btn-sm">
+            Edit
+          </button>
+        )}
+      />
     </div>
   )
 }

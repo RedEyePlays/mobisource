@@ -1,5 +1,5 @@
 import { orderPayments } from './orderPayments'
-import { skuDescription } from './skuDescription'
+import { skuLabel } from '../lib/labels'
 import type { Buyer, Cents, OrderDiscounts, Payment, SalesOrder, Sku } from '../types'
 import type { ReceiptData } from './Receipt'
 
@@ -31,7 +31,7 @@ export function buildReceiptFromOrder(
       const sku = skuByCode.get(line.skuCode)
       return {
         skuCode: line.skuCode,
-        label: sku ? skuDescription(sku) : line.skuCode,
+        label: sku ? skuLabel(sku) : line.skuCode,
         qty: line.qty,
         listUnitPrice: line.listUnitPrice,
         unitPrice: line.unitPrice,
