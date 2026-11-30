@@ -1,14 +1,12 @@
 import { resolveLinePrice } from './resolveLinePrice'
-import { skuDescription } from './skuDescription'
+import { skuLabel } from '../lib/labels'
+import EmptyState from '../components/EmptyState'
+import Money from '../components/Money'
 import type { CartLine } from './cart'
 import type { Buyer, Cents } from '../types'
 
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
-
 function lineLabel(line: CartLine): string {
-  return skuDescription(line.sku)
+  return skuLabel(line.sku)
 }
 
 export default function Cart({
@@ -29,7 +27,7 @@ export default function Cart({
   const subtotal = priced.reduce((sum, p) => sum + p.lineTotal, 0) as Cents
 
   if (lines.length === 0) {
-    return <p className="text-muted py-8 text-center text-lg">Cart is empty — scan or search a part to add it.</p>
+    return <EmptyState message="Cart is empty — scan or search a part to add it." />
   }
 
   return (
@@ -75,7 +73,7 @@ export default function Cart({
             ) : (
               <span />
             )}
-            <span className="num-md">{formatCents(lineTotal)}</span>
+            <Money amount={lineTotal} size="md" />
           </div>
 
           {line.kind === 'bulk' && line.qty > line.qtyOnHand && (
@@ -86,7 +84,7 @@ export default function Cart({
 
       <div className="card flex items-center justify-between p-4">
         <span className="section-title">Total</span>
-        <span className="num-hero">{formatCents(subtotal)}</span>
+        <Money amount={subtotal} size="hero" />
       </div>
       <p className="text-muted text-xs">Prices shown are an estimate — the real charge is resolved at checkout.</p>
     </div>
