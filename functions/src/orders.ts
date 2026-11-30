@@ -20,7 +20,11 @@ function requireStaff(request: CallableRequest<unknown>): void {
 export const createOrder = onCall<CreateOrderInput>(async (request) => {
   requireStaff(request)
   try {
-    return await createOrderCore(getFirestore(), (request.data ?? {}) as CreateOrderInput)
+    // appliedBy always comes from the authenticated request, never the
+    // client's own payload — docs/SCHEMA.md §21 ("stored on the order with
+    // who applied it") would mean nothing otherwise.
+    const input = { ...(request.data ?? {}), appliedBy: request.auth!.uid } as CreateOrderInput
+    return await createOrderCore(getFirestore(), input)
   } catch (err) {
     throw new HttpsError('failed-precondition', (err as Error).message)
   }
