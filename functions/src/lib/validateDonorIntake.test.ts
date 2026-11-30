@@ -62,11 +62,15 @@ describe('validateDonorIntake', () => {
     expect(() => validateDonorIntake(baseDonor({ imei: '', imeiBlankReason: '   ' }))).toThrow()
   })
 
-  it('throws on a missing supplierId', () => {
-    expect(() => validateDonorIntake(baseDonor({ supplierId: undefined }))).toThrow(/supplierId/)
+  it('accepts a missing supplierId — walk-in/unknown', () => {
+    expect(() => validateDonorIntake(baseDonor({ supplierId: undefined }))).not.toThrow()
   })
 
-  it('throws on an empty supplierId', () => {
-    expect(() => validateDonorIntake(baseDonor({ supplierId: '' }))).toThrow(/supplierId/)
+  it('accepts an empty supplierId — walk-in/unknown', () => {
+    expect(() => validateDonorIntake(baseDonor({ supplierId: '' }))).not.toThrow()
+  })
+
+  it('still rejects a non-string supplierId', () => {
+    expect(() => validateDonorIntake(baseDonor({ supplierId: 12345 }))).toThrow(/supplierId/)
   })
 })

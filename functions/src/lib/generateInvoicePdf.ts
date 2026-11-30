@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
-import type { BuyerTerms, Cents, InvoiceLine } from './types.js'
+import type { BuyerTerms, Cents, InvoiceLine, PurchaseCurrency } from './types.js'
 import type { BusinessConfig } from './types.js'
 
 // ---------------------------------------------------------------------------
@@ -28,10 +28,18 @@ export interface InvoicePdfData {
   taxRateBps: number
   tax: Cents
   total: Cents
+  /** docs/SCHEMA.md §20. Defaults to 'CAD', which renders byte-identical to before this field existed — no currency code is printed for a CAD invoice. */
+  currency?: PurchaseCurrency
+  /** The order's frozen rate. Required when currency is 'USD'; used only to derive a USD-equivalent subtotal/tax/total for display — these are never stored. */
+  fxRate?: number | null
 }
 
-function formatCents(cents: Cents): string {
-  return `$${(cents / 100).toFixed(2)}`
+// Takes a plain number, not Cents — the value being formatted may be CAD,
+// the frozen USD unitPriceOriginal, or a derived-for-display USD figure
+// that is deliberately never stored as either branded type.
+function formatCents(cents: number, currencyCode?: string): string {
+  const amount = `$${(cents / 100).toFixed(2)}`
+  return currencyCode ? `${amount} ${currencyCode}` : amount
 }
 
 const PAYMENT_TERMS_LABEL: Record<BuyerTerms, string> = {
@@ -122,11 +130,16 @@ export async function generateInvoicePdf(data: InvoicePdfData): Promise<Uint8Arr
   line(14)
 
   for (const invoiceLine of data.lines) {
+    const lineIsUsd = data.currency === 'USD' && invoiceLine.unitPriceOriginal != null
+    const unitPriceDisplay: number = lineIsUsd ? (invoiceLine.unitPriceOriginal as number) : invoiceLine.unitPrice
+    const lineTotalDisplay: number = lineIsUsd ? (invoiceLine.unitPriceOriginal as number) : invoiceLine.lineTotal
+    const lineCurrencyCode = lineIsUsd ? 'USD' : undefined
+
     text(invoiceLine.skuCode, colSku, 8, font)
     text(invoiceLine.description, colDesc, 9, font)
     text(String(invoiceLine.qty), colQty, 9, font)
-    text(formatCents(invoiceLine.unitPrice), colPrice, 9, font)
-    text(formatCents(invoiceLine.lineTotal), colTotal, 9, font)
+    text(formatCents(unitPriceDisplay, lineCurrencyCode), colPrice, 9, font)
+    text(formatCents(lineTotalDisplay, lineCurrencyCode), colTotal, 9, font)
     line(16)
   }
 
@@ -142,13 +155,20 @@ export async function generateInvoicePdf(data: InvoicePdfData): Promise<Uint8Arr
   const totalsLabelX = PAGE_WIDTH - MARGIN - 160
   const totalsValueX = PAGE_WIDTH - MARGIN - 60
 
+  // A USD order's subtotal/tax/total are always stored in CAD (docs/SCHEMA.md
+  // §20) — a USD-equivalent is derived here purely for display, dividing the
+  // frozen CAD figures by the frozen fxRate, and never stored or read back.
+  const isUsd = data.currency === 'USD' && data.fxRate != null
+  const toDisplay = (amount: Cents): number => (isUsd ? Math.round(amount / (data.fxRate as number)) : amount)
+  const currencyCode = isUsd ? 'USD' : undefined
+
   page.drawText('Subtotal', { x: totalsLabelX, y, size: 10, font, color: gray })
-  page.drawText(formatCents(data.subtotal), { x: totalsValueX, y, size: 10, font, color: black })
+  page.drawText(formatCents(toDisplay(data.subtotal), currencyCode), { x: totalsValueX, y, size: 10, font, color: black })
   line(16)
 
   const taxLabel = data.taxRateBps > 0 ? `HST (${data.taxRateBps / 100}%)` : 'Tax'
   page.drawText(taxLabel, { x: totalsLabelX, y, size: 10, font, color: gray })
-  page.drawText(formatCents(data.tax), { x: totalsValueX, y, size: 10, font, color: black })
+  page.drawText(formatCents(toDisplay(data.tax), currencyCode), { x: totalsValueX, y, size: 10, font, color: black })
   line(18)
 
   page.drawLine({
@@ -158,7 +178,7 @@ export async function generateInvoicePdf(data: InvoicePdfData): Promise<Uint8Arr
     color: gray,
   })
   page.drawText('Total', { x: totalsLabelX, y, size: 12, font: bold, color: black })
-  page.drawText(formatCents(data.total), { x: totalsValueX, y, size: 12, font: bold, color: black })
+  page.drawText(formatCents(toDisplay(data.total), currencyCode), { x: totalsValueX, y, size: 12, font: bold, color: black })
 
   return doc.save()
 }

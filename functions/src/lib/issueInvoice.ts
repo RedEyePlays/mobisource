@@ -79,6 +79,7 @@ export async function issueInvoice(db: Firestore, { orderId }: IssueInvoiceInput
         qty: line.qty,
         unitPrice: line.unitPrice,
         lineTotal: cents(line.unitPrice * line.qty),
+        ...(line.unitPriceOriginal != null ? { unitPriceOriginal: line.unitPriceOriginal } : {}),
       }
     })
 
@@ -101,6 +102,9 @@ export async function issueInvoice(db: Firestore, { orderId }: IssueInvoiceInput
       taxRateBps: order.taxRateBps,
       tax: order.tax,
       total: order.total,
+      currency: order.currency ?? 'CAD',
+      fxRate: order.fxRate ?? null,
+      subtotalOriginal: order.subtotalOriginal ?? null,
     }
     tx.set(invoiceRef, invoice)
 

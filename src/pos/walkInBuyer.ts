@@ -58,5 +58,5 @@ async function fetchOrCreateWalkInBuyer(): Promise<Buyer> {
     taxStatus: 'taxable' as const,
   }
   const result = await createBuyer(fields)
-  return { buyerId: result.data.buyerId, ...fields }
+  return { buyerId: result.data.buyerId, ...fields, country: 'CA' }
 }

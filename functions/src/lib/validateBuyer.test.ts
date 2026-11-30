@@ -56,6 +56,21 @@ describe('validateBuyerFields — create (requireAll)', () => {
   it('throws on an invalid taxStatus', () => {
     expect(() => validateBuyerFields(baseBuyer({ taxStatus: 'discounted' }), { requireAll: true })).toThrow()
   })
+
+  it('does not require country even with requireAll — it defaults to CA', () => {
+    expect(() => validateBuyerFields(baseBuyer(), { requireAll: true })).not.toThrow()
+  })
+
+  it('accepts a valid ISO country code', () => {
+    expect(() => validateBuyerFields(baseBuyer({ country: 'HK' }), { requireAll: true })).not.toThrow()
+    expect(() => validateBuyerFields(baseBuyer({ country: 'US' }), { requireAll: true })).not.toThrow()
+  })
+
+  it('rejects an invalid country code', () => {
+    expect(() => validateBuyerFields(baseBuyer({ country: 'ZZ' }), { requireAll: true })).toThrow(/country/)
+    expect(() => validateBuyerFields(baseBuyer({ country: 'usa' }), { requireAll: true })).toThrow(/country/)
+    expect(() => validateBuyerFields(baseBuyer({ country: 123 }), { requireAll: true })).toThrow(/country/)
+  })
 })
 
 describe('validateBuyerFields — partial update', () => {

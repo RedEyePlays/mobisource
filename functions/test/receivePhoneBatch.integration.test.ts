@@ -186,6 +186,11 @@ describe('receivePhoneBatch', () => {
     expect(await countDocs('stockMovements')).toBe(0)
   })
 
+  it('still rejects a batch with no supplierId — a deal always has a counterparty', async () => {
+    await expect(receivePhoneBatch(db, baseBatch(''))).rejects.toThrow(/supplierId/)
+    expect(await countDocs('phoneBatches')).toBe(0)
+  })
+
   it('rejects an inactive supplier, and writes nothing', async () => {
     const supplierId = await seedSupplier()
     await updateSupplier(db, { supplierId, active: false })

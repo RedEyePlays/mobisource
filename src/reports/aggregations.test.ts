@@ -7,6 +7,7 @@ import {
   donorRoiByModel,
   hstRemittanceReport,
   marginBySku,
+  netCostSharesByItem,
   salesSummaryByPaymentMethod,
   yieldRateByModel,
 } from './aggregations'
@@ -14,7 +15,9 @@ import type {
   AdjustmentMovementInput,
   BuyerInput,
   DonorRoiInput,
+  OrderCostForShare,
   PurchaseHstInput,
+  SalesOrderForCostShare,
   SalesOrderForRemittance,
   SalesOrderForRevenue,
   SalesOrderForSummary,
@@ -129,6 +132,7 @@ describe('donorRoiByModel', () => {
 
 describe('marginBySku', () => {
   const item = (overrides: Partial<StockItemForMargin> = {}): StockItemForMargin => ({
+    itemId: 'item1',
     skuCode: 'MS-SCRN-IP14P-A-PULL',
     status: 'sold',
     soldPrice: cents(20000),
@@ -147,6 +151,7 @@ describe('marginBySku', () => {
         totalRevenue: 20000,
         totalCost: 16925,
         totalMargin: 3075,
+        totalNetMargin: null,
         avgMargin: 3075,
         marginPct: 3075 / 20000,
       },
@@ -167,6 +172,7 @@ describe('marginBySku', () => {
         totalRevenue: 0,
         totalCost: 0,
         totalMargin: 0,
+        totalNetMargin: null,
         avgMargin: null,
         marginPct: null,
       },
@@ -235,6 +241,113 @@ describe('marginBySku', () => {
       item({ skuCode: 'HIGH', soldPrice: cents(100), allocatedCost: cents(10) }),
     ])
     expect(rows.map((r) => r.skuCode)).toEqual(['HIGH', 'LOW'])
+  })
+
+  it('subtracts the net cost share from gross margin when a share map is supplied', () => {
+    // $280 USD screen sale (converted to some CAD gross price here as $38640)
+    // plus $37 in order costs, one line — net = gross margin - $37.
+    const shares = new Map([['item1', cents(3700)]])
+    const rows = marginBySku([item({ soldPrice: cents(38640), allocatedCost: cents(16925) })], shares)
+    expect(rows[0].totalMargin).toBe(38640 - 16925)
+    expect(rows[0].totalNetMargin).toBe(38640 - 16925 - 3700)
+  })
+
+  it('leaves totalMargin untouched and only adds totalNetMargin when a share map is supplied', () => {
+    const shares = new Map([['item1', cents(500)]])
+    const rows = marginBySku([item()], shares)
+    expect(rows[0].totalMargin).toBe(3075)
+    expect(rows[0].totalNetMargin).toBe(3075 - 500)
+  })
+
+  it('treats a missing per-item share (item in the map has no entry) as zero, not as a crash', () => {
+    const shares = new Map([['some-other-item', cents(500)]])
+    const rows = marginBySku([item()], shares)
+    expect(rows[0].totalNetMargin).toBe(rows[0].totalMargin)
+  })
+})
+
+describe('netCostSharesByItem', () => {
+  const order = (overrides: Partial<SalesOrderForCostShare> = {}): SalesOrderForCostShare => ({
+    orderId: 'order1',
+    lines: [{ itemId: 'item1', unitPrice: cents(20000), qty: 1 }],
+    ...overrides,
+  })
+  const cost = (overrides: Partial<OrderCostForShare> = {}): OrderCostForShare => ({
+    orderId: 'order1',
+    amountCAD: cents(3700),
+    ...overrides,
+  })
+
+  it('gives a single-line order the whole cost', () => {
+    const shares = netCostSharesByItem([order()], [cost()])
+    expect(shares.get('item1')).toBe(3700)
+  })
+
+  it('splits a two-line order proportional to sale price: $30 over $200/$100 -> $20/$10', () => {
+    const twoLineOrder = order({
+      lines: [
+        { itemId: 'itemA', unitPrice: cents(20000), qty: 1 },
+        { itemId: 'itemB', unitPrice: cents(10000), qty: 1 },
+      ],
+    })
+    const shares = netCostSharesByItem([twoLineOrder], [cost({ amountCAD: cents(3000) })])
+    expect(shares.get('itemA')).toBe(2000)
+    expect(shares.get('itemB')).toBe(1000)
+  })
+
+  it('sums correction entries (negative amountCAD) into one net total before splitting', () => {
+    const shares = netCostSharesByItem(
+      [order()],
+      [cost({ amountCAD: cents(5000) }), cost({ amountCAD: cents(-1300) })],
+    )
+    expect(shares.get('item1')).toBe(3700)
+  })
+
+  it('rounds a $10.00 cost over 3 equal lines to 3.34/3.33/3.33, summing exactly', () => {
+    const threeLineOrder = order({
+      lines: [
+        { itemId: 'item1', unitPrice: cents(100), qty: 1 },
+        { itemId: 'item2', unitPrice: cents(100), qty: 1 },
+        { itemId: 'item3', unitPrice: cents(100), qty: 1 },
+      ],
+    })
+    const shares = netCostSharesByItem([threeLineOrder], [cost({ amountCAD: cents(1000) })])
+    const values = [shares.get('item1'), shares.get('item2'), shares.get('item3')]
+    expect(values.sort((a, b) => (b ?? 0) - (a ?? 0))).toEqual([334, 333, 333])
+    expect((values[0] ?? 0) + (values[1] ?? 0) + (values[2] ?? 0)).toBe(1000)
+  })
+
+  it('leaves an order with zero costs out of the result entirely', () => {
+    const shares = netCostSharesByItem([order()], [])
+    expect(shares.has('item1')).toBe(false)
+  })
+
+  it('excludes bulk lines (no itemId) from both the weight and the split', () => {
+    const mixed = order({
+      lines: [
+        { itemId: 'item1', unitPrice: cents(20000), qty: 1 },
+        { unitPrice: cents(1800), qty: 50 }, // bulk line, no itemId
+      ],
+    })
+    const shares = netCostSharesByItem([mixed], [cost()])
+    expect(shares.get('item1')).toBe(3700)
+    expect(shares.size).toBe(1)
+  })
+
+  it('handles zero-priced lines without dividing by zero', () => {
+    // All weights zero -> no basis to proportion against, so every share is
+    // zero (same as proportionalSplit's own all-zero-weights behaviour),
+    // not a throw or a NaN.
+    const zeroPriceOrder = order({ lines: [{ itemId: 'item1', unitPrice: cents(0), qty: 1 }] })
+    const shares = netCostSharesByItem([zeroPriceOrder], [cost()])
+    expect(shares.get('item1')).toBe(0)
+  })
+
+  it("never lets a different order's costs bleed into this order's split", () => {
+    const otherOrder = order({ orderId: 'order2', lines: [{ itemId: 'item2', unitPrice: cents(5000), qty: 1 }] })
+    const shares = netCostSharesByItem([order(), otherOrder], [cost({ orderId: 'order2', amountCAD: cents(999) })])
+    expect(shares.has('item1')).toBe(false)
+    expect(shares.get('item2')).toBe(999)
   })
 })
 

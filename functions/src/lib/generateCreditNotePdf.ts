@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
-import type { BuyerTerms, Cents, CreditNoteLine } from './types.js'
+import type { BuyerTerms, Cents, CreditNoteLine, PurchaseCurrency } from './types.js'
 import type { BusinessConfig } from './types.js'
 
 // ---------------------------------------------------------------------------
@@ -23,10 +23,18 @@ export interface CreditNotePdfData {
   taxRateBps: number
   tax: Cents
   total: Cents
+  /** docs/SCHEMA.md §20. Defaults to 'CAD', which renders byte-identical to before this field existed. */
+  currency?: PurchaseCurrency
+  /** The order's frozen rate. Required when currency is 'USD'; used only to derive a USD-equivalent subtotal/tax/total for display — never stored. */
+  fxRate?: number | null
 }
 
-function formatCents(cents: Cents): string {
-  return `$${(cents / 100).toFixed(2)}`
+// Takes a plain number, not Cents — the value being formatted may be CAD,
+// the frozen USD unitPriceOriginal, or a derived-for-display USD figure
+// that is deliberately never stored as either branded type.
+function formatCents(cents: number, currencyCode?: string): string {
+  const amount = `$${(cents / 100).toFixed(2)}`
+  return currencyCode ? `${amount} ${currencyCode}` : amount
 }
 
 const PAYMENT_TERMS_LABEL: Record<BuyerTerms, string> = {
@@ -118,11 +126,16 @@ export async function generateCreditNotePdf(data: CreditNotePdfData): Promise<Ui
   line(14)
 
   for (const creditLine of data.lines) {
+    const lineIsUsd = data.currency === 'USD' && creditLine.unitPriceOriginal != null
+    const unitPriceDisplay: number = lineIsUsd ? (creditLine.unitPriceOriginal as number) : creditLine.unitPrice
+    const lineTotalDisplay: number = lineIsUsd ? (creditLine.unitPriceOriginal as number) : creditLine.lineTotal
+    const lineCurrencyCode = lineIsUsd ? 'USD' : undefined
+
     text(creditLine.skuCode, colSku, 8, font)
     text(creditLine.description, colDesc, 9, font)
     text(String(creditLine.qty), colQty, 9, font)
-    text(formatCents(creditLine.unitPrice), colPrice, 9, font)
-    text(formatCents(creditLine.lineTotal), colTotal, 9, font)
+    text(formatCents(unitPriceDisplay, lineCurrencyCode), colPrice, 9, font)
+    text(formatCents(lineTotalDisplay, lineCurrencyCode), colTotal, 9, font)
     line(16)
   }
 
@@ -133,13 +146,17 @@ export async function generateCreditNotePdf(data: CreditNotePdfData): Promise<Ui
   const totalsLabelX = PAGE_WIDTH - MARGIN - 160
   const totalsValueX = PAGE_WIDTH - MARGIN - 60
 
+  const isUsd = data.currency === 'USD' && data.fxRate != null
+  const toDisplay = (amount: Cents): number => (isUsd ? Math.round(amount / (data.fxRate as number)) : amount)
+  const currencyCode = isUsd ? 'USD' : undefined
+
   page.drawText('Subtotal credited', { x: totalsLabelX, y, size: 10, font, color: gray })
-  page.drawText(formatCents(data.subtotal), { x: totalsValueX, y, size: 10, font, color: black })
+  page.drawText(formatCents(toDisplay(data.subtotal), currencyCode), { x: totalsValueX, y, size: 10, font, color: black })
   line(16)
 
   const taxLabel = data.taxRateBps > 0 ? `HST reversed (${data.taxRateBps / 100}%)` : 'Tax reversed'
   page.drawText(taxLabel, { x: totalsLabelX, y, size: 10, font, color: gray })
-  page.drawText(formatCents(data.tax), { x: totalsValueX, y, size: 10, font, color: black })
+  page.drawText(formatCents(toDisplay(data.tax), currencyCode), { x: totalsValueX, y, size: 10, font, color: black })
   line(18)
 
   page.drawLine({
@@ -149,7 +166,7 @@ export async function generateCreditNotePdf(data: CreditNotePdfData): Promise<Ui
     color: gray,
   })
   page.drawText('Total credited', { x: totalsLabelX, y, size: 12, font: bold, color: black })
-  page.drawText(formatCents(data.total), { x: totalsValueX, y, size: 12, font: bold, color: black })
+  page.drawText(formatCents(toDisplay(data.total), currencyCode), { x: totalsValueX, y, size: 12, font: bold, color: black })
 
   return doc.save()
 }

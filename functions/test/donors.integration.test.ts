@@ -61,8 +61,28 @@ describe('intakeDonor', () => {
     expect(donor.supplierRef).toBe('Ali Wholesale')
   })
 
-  it('rejects a missing supplierId', async () => {
-    await expect(intakeDonor(db, baseIntake({ supplierId: undefined }))).rejects.toThrow(/supplierId/)
+  it('a walk-in with no supplier writes supplierId/supplierRef/batchId all as \'\', plus its receive ledger row', async () => {
+    const result = await intakeDonor(db, baseIntake({ supplierId: undefined }))
+
+    const donor = (await db.collection('donors').doc(result.donorId).get()).data()!
+    expect(donor.supplierId).toBe('')
+    expect(donor.supplierRef).toBe('')
+    expect(donor.batchId).toBe('')
+
+    const movements = await db.collection('stockMovements').where('itemId', '==', result.donorId).get()
+    expect(movements.size).toBe(1)
+    expect(movements.docs[0].data().type).toBe('receive')
+  })
+
+  it('an empty-string supplierId is the same as missing — walk-in', async () => {
+    const result = await intakeDonor(db, baseIntake({ supplierId: '' }))
+    const donor = (await db.collection('donors').doc(result.donorId).get()).data()!
+    expect(donor.supplierId).toBe('')
+    expect(donor.supplierRef).toBe('')
+  })
+
+  it('still rejects a non-string supplierId', async () => {
+    await expect(intakeDonor(db, baseIntake({ supplierId: 12345 }))).rejects.toThrow(/supplierId/)
   })
 
   it('rejects a supplierId that does not exist', async () => {

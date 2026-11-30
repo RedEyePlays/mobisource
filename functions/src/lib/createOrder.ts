@@ -3,8 +3,19 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { resolveLinePrice } from './resolveLinePrice.js'
 import { calculateTax } from './calculateTax.js'
 import { currentTaxRateBps } from './taxRate.js'
-import { cents } from './types.js'
-import type { BulkStock, Buyer, OrderLine, SalesOrder, Sku, StockItem, TaxConfig } from './types.js'
+import { convertOrderLinesToCAD } from './convertOrderCurrency.js'
+import { cents, foreignCents } from './types.js'
+import type {
+  BulkStock,
+  Buyer,
+  ForeignCents,
+  OrderLine,
+  PurchaseCurrency,
+  SalesOrder,
+  Sku,
+  StockItem,
+  TaxConfig,
+} from './types.js'
 
 // ---------------------------------------------------------------------------
 // Raw, untrusted shapes as they arrive from the client — unknown until
@@ -16,8 +27,14 @@ export interface CreateOrderInput {
   buyerId: string
   /** Serialized lines: one specific stockItem each, qty always 1. */
   itemIds?: unknown
-  /** Bulk lines: a SKU + qty against bulkStock, no specific item. */
+  /** Bulk lines: a SKU + qty against bulkStock, no specific item. Rejected when currency is 'USD'. */
   bulkLines?: unknown
+  /** 'CAD' | 'USD'. Defaults to 'CAD'. */
+  currency?: unknown
+  /** Required (positive) when currency is 'USD'; must not be supplied for 'CAD'. Re-read and frozen fresh at confirm — this is only a preview. */
+  fxRate?: unknown
+  /** Required when currency is 'USD': one USD-cents price per entry in itemIds, same order, same length. An overseas deal is individually negotiated, not off the standard price list, so this replaces resolveLinePrice for USD lines. */
+  unitPricesOriginal?: unknown
 }
 
 export interface CreateOrderResult {
@@ -27,6 +44,9 @@ export interface CreateOrderResult {
   taxRateBps: SalesOrder['taxRateBps']
   total: SalesOrder['total']
   lines: OrderLine[]
+  currency: PurchaseCurrency
+  fxRate: number | null
+  subtotalOriginal: ForeignCents | null
 }
 
 interface ParsedBulkLine {
@@ -68,6 +88,39 @@ function parseItemIds(raw: unknown): string[] {
   return ids
 }
 
+function parseCurrency(raw: unknown): PurchaseCurrency {
+  if (raw == null) return 'CAD'
+  if (raw !== 'CAD' && raw !== 'USD') {
+    throw new Error("currency must be 'CAD' or 'USD'.")
+  }
+  return raw
+}
+
+function parseFxRate(raw: unknown, currency: PurchaseCurrency): number | null {
+  if (currency === 'CAD') {
+    if (raw != null) {
+      throw new Error('fxRate must not be supplied for a CAD order.')
+    }
+    return null
+  }
+  if (!(typeof raw === 'number' && raw > 0)) {
+    throw new Error('fxRate must be a positive number for a USD order.')
+  }
+  return raw
+}
+
+function parseUnitPricesOriginal(raw: unknown, itemIds: string[]): ForeignCents[] {
+  if (!Array.isArray(raw) || raw.length !== itemIds.length) {
+    throw new Error('unitPricesOriginal must be an array with one entry per itemId, in the same order.')
+  }
+  return raw.map((price, i) => {
+    if (!Number.isInteger(price) || (price as number) < 0) {
+      throw new Error(`unitPricesOriginal[${i}] must be a non-negative integer (cents).`)
+    }
+    return foreignCents(price as number)
+  })
+}
+
 /**
  * Quotes an order: resolves pricing server-side (the client never supplies
  * or sees a price) and, for serialized lines, reserves each stockItem so a
@@ -84,16 +137,22 @@ function parseItemIds(raw: unknown): string[] {
  */
 export async function createOrder(
   db: Firestore,
-  { buyerId, itemIds, bulkLines }: CreateOrderInput,
+  { buyerId, itemIds, bulkLines, currency: rawCurrency, fxRate: rawFxRate, unitPricesOriginal: rawUnitPricesOriginal }: CreateOrderInput,
 ): Promise<CreateOrderResult> {
   if (!buyerId) {
     throw new Error('buyerId is required.')
   }
+  const currency = parseCurrency(rawCurrency)
+  const fxRate = parseFxRate(rawFxRate, currency)
   const ids = parseItemIds(itemIds)
   const bulk = parseBulkLines(bulkLines)
+  if (currency === 'USD' && bulk.length > 0) {
+    throw new Error('A USD order only supports serialized item lines, not bulkLines.')
+  }
   if (ids.length === 0 && bulk.length === 0) {
     throw new Error('itemIds or bulkLines must include at least one line.')
   }
+  const unitPricesOriginal = currency === 'USD' ? parseUnitPricesOriginal(rawUnitPricesOriginal, ids) : null
 
   const orderRef = db.collection('salesOrders').doc()
 
@@ -127,6 +186,17 @@ export async function createOrder(
       if (!itemSkuSnaps[i].exists) {
         throw new Error(`SKU not found: ${item.skuCode}`)
       }
+      if (currency === 'USD') {
+        return {
+          skuCode: item.skuCode,
+          itemId: item.id,
+          qty: 1,
+          // Placeholder — replaced below once converted; never read before then.
+          unitPrice: cents(0),
+          unitCost: item.allocatedCost,
+          unitPriceOriginal: unitPricesOriginal![i],
+        }
+      }
       const sku = itemSkuSnaps[i].data() as Sku
       const unitPrice = resolveLinePrice({ sku, buyer, qty: 1 })
       return {
@@ -137,6 +207,21 @@ export async function createOrder(
         unitCost: item.allocatedCost,
       }
     })
+
+    // USD lines: the USD subtotal is converted to CAD once, then spread back
+    // across lines in proportion to their USD amounts — never each line
+    // converted separately (docs/SCHEMA.md §20).
+    let subtotalOriginal: ForeignCents | null = null
+    if (currency === 'USD') {
+      const conversion = convertOrderLinesToCAD({
+        lineAmountsOriginal: itemLines.map((line) => line.unitPriceOriginal as ForeignCents),
+        fxRate: fxRate as number,
+      })
+      itemLines.forEach((line, i) => {
+        line.unitPrice = conversion.lineAmountsCAD[i]
+      })
+      subtotalOriginal = conversion.subtotalOriginal
+    }
 
     const bulkSkuRefs = bulk.map((line) => db.collection('skus').doc(line.skuCode))
     const bulkSkuSnaps = await Promise.all(bulkSkuRefs.map((ref) => tx.get(ref)))
@@ -193,6 +278,9 @@ export async function createOrder(
       createdAt: FieldValue.serverTimestamp(),
       confirmedAt: null,
       paymentMethod: null,
+      currency,
+      fxRate,
+      subtotalOriginal,
     }
     tx.set(orderRef, order)
 
@@ -200,6 +288,16 @@ export async function createOrder(
       tx.update(item.ref, { status: 'reserved' })
     }
 
-    return { orderId: orderRef.id, subtotal, tax, taxRateBps: appliedRateBps, total, lines }
+    return {
+      orderId: orderRef.id,
+      subtotal,
+      tax,
+      taxRateBps: appliedRateBps,
+      total,
+      lines,
+      currency,
+      fxRate,
+      subtotalOriginal,
+    }
   })
 }

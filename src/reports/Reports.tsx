@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, getDocs } from 'firebase/firestore'
+import { collection, collectionGroup, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
-import type { BulkReceipt, Buyer, Donor, Expense, SalesOrder, Sku, StockItem, StockMovement } from '../types'
+import type { BulkReceipt, Buyer, Donor, Expense, OrderCost, SalesOrder, Sku, StockItem, StockMovement } from '../types'
+import { netCostSharesByItem } from './aggregations'
 import DonorRoiReport from './DonorRoiReport'
 import MarginReport from './MarginReport'
 import YieldReport from './YieldReport'
@@ -42,27 +43,42 @@ export default function Reports() {
   const [movements, setMovements] = useState<StockMovement[]>([])
   const [bulkReceipts, setBulkReceipts] = useState<BulkReceipt[]>([])
   const [expenses, setExpenses] = useState<Expense[]>([])
+  const [orderCosts, setOrderCosts] = useState<OrderCost[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
 
   const now = useMemo(() => new Date(), [refreshKey])
+  const netCostShareByItemId = useMemo(
+    () => netCostSharesByItem(salesOrders, orderCosts),
+    [salesOrders, orderCosts],
+  )
 
   useEffect(() => {
     let cancelled = false
 
     async function load() {
       setLoading(true)
-      const [donorsSnap, itemsSnap, skusSnap, ordersSnap, buyersSnap, movementsSnap, receiptsSnap, expensesSnap] =
-        await Promise.all([
-          getDocs(collection(db, 'donors')),
-          getDocs(collection(db, 'stockItems')),
-          getDocs(collection(db, 'skus')),
-          getDocs(collection(db, 'salesOrders')),
-          getDocs(collection(db, 'buyers')),
-          getDocs(collection(db, 'stockMovements')),
-          getDocs(collection(db, 'bulkReceipts')),
-          getDocs(collection(db, 'expenses')),
-        ])
+      const [
+        donorsSnap,
+        itemsSnap,
+        skusSnap,
+        ordersSnap,
+        buyersSnap,
+        movementsSnap,
+        receiptsSnap,
+        expensesSnap,
+        orderCostsSnap,
+      ] = await Promise.all([
+        getDocs(collection(db, 'donors')),
+        getDocs(collection(db, 'stockItems')),
+        getDocs(collection(db, 'skus')),
+        getDocs(collection(db, 'salesOrders')),
+        getDocs(collection(db, 'buyers')),
+        getDocs(collection(db, 'stockMovements')),
+        getDocs(collection(db, 'bulkReceipts')),
+        getDocs(collection(db, 'expenses')),
+        getDocs(collectionGroup(db, 'costs')),
+      ])
       if (cancelled) return
 
       setDonors(donorsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Donor))
@@ -73,6 +89,7 @@ export default function Reports() {
       setMovements(movementsSnap.docs.map((d) => d.data() as StockMovement))
       setBulkReceipts(receiptsSnap.docs.map((d) => d.data() as BulkReceipt))
       setExpenses(expensesSnap.docs.map((d) => d.data() as Expense))
+      setOrderCosts(orderCostsSnap.docs.map((d) => d.data() as OrderCost))
       setLoading(false)
     }
 
@@ -109,7 +126,7 @@ export default function Reports() {
       ) : (
         <>
           {tab === 'donorRoi' && <DonorRoiReport donors={donors} stockItems={stockItems} />}
-          {tab === 'margin' && <MarginReport stockItems={stockItems} />}
+          {tab === 'margin' && <MarginReport stockItems={stockItems} netCostShareByItemId={netCostShareByItemId} />}
           {tab === 'yield' && <YieldReport stockItems={stockItems} skus={skus} />}
           {tab === 'aging' && <AgingReportView stockItems={stockItems} now={now} />}
           {tab === 'buyerRevenue' && <BuyerRevenueReport salesOrders={salesOrders} buyers={buyers} />}

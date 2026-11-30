@@ -35,16 +35,24 @@ export async function intakeDonor(db: Firestore, data: DonorIntakeInput): Promis
 
   const donorRef = db.collection('donors').doc()
   const movementRef = db.collection('stockMovements').doc()
-  const supplierRef = db.collection('suppliers').doc(data.supplierId as string)
+  const suppliedSupplierId = typeof data.supplierId === 'string' ? data.supplierId : ''
+  const supplierRef = suppliedSupplierId ? db.collection('suppliers').doc(suppliedSupplierId) : null
 
   await db.runTransaction(async (tx) => {
-    const supplierSnap = await tx.get(supplierRef)
-    if (!supplierSnap.exists) {
-      throw new Error(`Supplier not found: ${data.supplierId}`)
-    }
-    const supplier = supplierSnap.data() as Supplier
-    if (!supplier.active) {
-      throw new Error(`${supplier.name} is inactive and can't take a new intake.`)
+    // Walk-in / unknown: '' means no supplier, and nothing is read from
+    // `suppliers` at all — this is the only path a single intake has for
+    // a phone bought from the public, who have no supplier doc to look up.
+    let supplierName = ''
+    if (supplierRef) {
+      const supplierSnap = await tx.get(supplierRef)
+      if (!supplierSnap.exists) {
+        throw new Error(`Supplier not found: ${suppliedSupplierId}`)
+      }
+      const supplier = supplierSnap.data() as Supplier
+      if (!supplier.active) {
+        throw new Error(`${supplier.name} is inactive and can't take a new intake.`)
+      }
+      supplierName = supplier.name
     }
 
     const donor: WithFieldValue<Donor> = {
@@ -56,8 +64,8 @@ export async function intakeDonor(db: Firestore, data: DonorIntakeInput): Promis
       fxRateUsed: data.purchaseCurrency === 'CAD' ? null : (data.fxRateUsed as number),
       purchaseDate: FieldValue.serverTimestamp(),
       source: data.source as Donor['source'],
-      supplierRef: supplier.name,
-      supplierId: data.supplierId as string,
+      supplierRef: supplierName,
+      supplierId: suppliedSupplierId,
       batchId: '',
       condition: data.condition as Donor['condition'],
       status: 'intact',
