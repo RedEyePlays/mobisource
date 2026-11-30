@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
 import { downloadCreditNotePdf } from './downloadCreditNote'
@@ -28,9 +28,38 @@ function lineKey(line: OrderLine): string {
   return line.itemId ?? line.skuCode
 }
 
+interface GroupedLine {
+  key: string
+  skuCode: string
+  itemId?: string
+  qty: number
+}
+
+// A sale-discount split (functions/src/lib/applyDiscounts.ts,
+// docs/SCHEMA.md §21) can leave one bulk SKU on two order lines at two
+// different prices. The cashier doesn't need to know that — they just enter
+// one combined return qty per SKU, and processReturn's own pool-based
+// consumption (processReturn.ts) draws it from whichever underlying line(s)
+// it needs to. A serialized line's itemId is always unique, so it's always
+// its own group of one.
+function groupLines(lines: OrderLine[]): GroupedLine[] {
+  const byKey = new Map<string, GroupedLine>()
+  for (const line of lines) {
+    const key = lineKey(line)
+    const existing = byKey.get(key)
+    if (existing) {
+      existing.qty += line.qty
+    } else {
+      byKey.set(key, { key, skuCode: line.skuCode, itemId: line.itemId, qty: line.qty })
+    }
+  }
+  return [...byKey.values()]
+}
+
 export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDone: () => void }) {
+  const groupedLines = useMemo(() => groupLines(order.lines), [order.lines])
   const [lineState, setLineState] = useState<Record<string, LineState>>(
-    Object.fromEntries(order.lines.map((line) => [lineKey(line), { qty: 0, reason: 'DOA', disposition: 'restock' }])),
+    Object.fromEntries(groupedLines.map((line) => [line.key, { qty: 0, reason: 'DOA', disposition: 'restock' }])),
   )
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -43,8 +72,8 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
 
   async function handleSubmit() {
     setError('')
-    const lines = order.lines
-      .map((line) => ({ line, state: lineState[lineKey(line)] }))
+    const lines = groupedLines
+      .map((line) => ({ line, state: lineState[line.key] }))
       .filter(({ state }) => state.qty > 0)
       .map(({ line, state }) => ({
         skuCode: line.skuCode,
@@ -139,8 +168,8 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
             </tr>
           </thead>
           <tbody>
-            {order.lines.map((line) => {
-              const key = lineKey(line)
+            {groupedLines.map((line) => {
+              const key = line.key
               const state = lineState[key]
               return (
                 <tr key={key}>

@@ -8,6 +8,7 @@ import type {
   CreditNoteCounter,
   CreditNoteLine,
   Invoice,
+  OrderLine,
   Return,
   ReturnDisposition,
   ReturnLine,
@@ -136,22 +137,57 @@ export async function processReturn(
       }
     }
 
-    const orderLineByKey = new Map(order.lines.map((line) => [returnLineKey(line), line]))
+    // Grouped by key, not one order line per key: a sale-discount split
+    // (applyDiscounts.ts, docs/SCHEMA.md §21) can leave one bulk SKU with
+    // two order lines (a serialized line's itemId is always unique, so its
+    // pool is always exactly one line — nothing changes for it).
+    const orderLinesByKey = new Map<string, OrderLine[]>()
+    for (const line of order.lines) {
+      const key = returnLineKey(line)
+      const pool = orderLinesByKey.get(key) ?? []
+      pool.push(line)
+      orderLinesByKey.set(key, pool)
+    }
     const invoiceDescByCode = new Map(invoice.lines.map((line) => [line.skuCode, line.description]))
 
-    const resolved = requested.map((req) => {
+    // A single requested return line can resolve to more than one actual
+    // line here — if its pool (above) holds two split order lines at two
+    // different prices, the requested qty is drawn from them in order,
+    // each chunk priced at its own line's unitPrice/unitCost, never
+    // averaged or guessed at. `already` lets a prior return event's
+    // consumption be skipped before this one starts drawing.
+    const resolved = requested.flatMap((req) => {
       const key = returnLineKey(req)
-      const orderLine = orderLineByKey.get(key)
-      if (!orderLine) {
+      const pool = orderLinesByKey.get(key)
+      if (!pool) {
         throw new Error(`No such line on order ${orderId}: ${key}`)
       }
+      const poolQty = pool.reduce((sum, line) => sum + line.qty, 0)
       const already = alreadyReturned.get(key) ?? 0
-      if (already + req.qty > orderLine.qty) {
+      if (already + req.qty > poolQty) {
         throw new Error(
-          `Cannot return ${req.qty} of ${key} — only ${orderLine.qty - already} of ${orderLine.qty} remain un-returned.`,
+          `Cannot return ${req.qty} of ${key} — only ${poolQty - already} of ${poolQty} remain un-returned.`,
         )
       }
-      return { ...req, orderLine }
+
+      let skip = already
+      let remaining = req.qty
+      const chunks: (typeof req & { orderLine: OrderLine })[] = []
+      for (const orderLine of pool) {
+        if (skip >= orderLine.qty) {
+          skip -= orderLine.qty
+          continue
+        }
+        const availableInLine = orderLine.qty - skip
+        skip = 0
+        const take = Math.min(availableInLine, remaining)
+        if (take > 0) {
+          chunks.push({ ...req, qty: take, orderLine })
+          remaining -= take
+        }
+        if (remaining === 0) break
+      }
+      return chunks
     })
 
     // Reads needed before any writes: serialized stockItems (to restock or
@@ -162,8 +198,23 @@ export async function processReturn(
       .map((r) => ({ r, ref: db.collection('stockItems').doc(r.itemId as string) }))
     const itemSnaps = await Promise.all(itemRefs.map(({ ref }) => tx.get(ref)))
 
+    // Grouped by skuCode, not one bulkStock ref per resolved chunk: a
+    // sale-discount split can hand back two chunks for the same SKU, and a
+    // Firestore transaction reads the same ref identically on repeated
+    // tx.get() calls and applies only the last of several tx.update() calls
+    // to the same ref — so the read and the write below must each happen
+    // once per unique SKU, summing qty/cost across that SKU's chunks, even
+    // though one stockMovements row is still written per original chunk.
     const bulkRestocks = resolved.filter((r) => !r.itemId && r.disposition === 'restock')
-    const bulkStockRefs = bulkRestocks.map((r) => db.collection('bulkStock').doc(r.skuCode))
+    const bulkRestockBySku = new Map<string, { qty: number; costWeightedSum: number }>()
+    for (const r of bulkRestocks) {
+      const entry = bulkRestockBySku.get(r.skuCode) ?? { qty: 0, costWeightedSum: 0 }
+      entry.qty += r.qty
+      entry.costWeightedSum += r.qty * r.orderLine.unitCost
+      bulkRestockBySku.set(r.skuCode, entry)
+    }
+    const bulkRestockSkuCodes = [...bulkRestockBySku.keys()]
+    const bulkStockRefs = bulkRestockSkuCodes.map((skuCode) => db.collection('bulkStock').doc(skuCode))
     const bulkStockSnaps = await Promise.all(bulkStockRefs.map((ref) => tx.get(ref)))
 
     itemRefs.forEach(({ r }, i) => {
@@ -177,9 +228,9 @@ export async function processReturn(
       }
     })
 
-    bulkRestocks.forEach((r, i) => {
+    bulkRestockSkuCodes.forEach((skuCode, i) => {
       if (!bulkStockSnaps[i].exists) {
-        throw new Error(`bulkStock not found: ${r.skuCode}`)
+        throw new Error(`bulkStock not found: ${skuCode}`)
       }
     })
 
@@ -288,14 +339,21 @@ export async function processReturn(
       tx.set(movementRef, movement)
     })
 
-    bulkRestocks.forEach((r, i) => {
+    // One bulkStock update per unique SKU (summed qty/cost across its
+    // chunks), but one stockMovements 'return' row per original chunk —
+    // same split as confirmOrder.ts's bulkStock decrement, for the same
+    // reason.
+    bulkRestockSkuCodes.forEach((skuCode, i) => {
+      const { qty, costWeightedSum } = bulkRestockBySku.get(skuCode)!
       const stock = bulkStockSnaps[i].data() as BulkStock
-      const newQtyOnHand = stock.qtyOnHand + r.qty
+      const newQtyOnHand = stock.qtyOnHand + qty
       const blendedCost = cents(
-        Math.round((stock.qtyOnHand * stock.avgLandedCost + r.qty * r.orderLine.unitCost) / newQtyOnHand),
+        Math.round((stock.qtyOnHand * stock.avgLandedCost + costWeightedSum) / newQtyOnHand),
       )
       tx.update(bulkStockRefs[i], { qtyOnHand: newQtyOnHand, avgLandedCost: blendedCost })
+    })
 
+    bulkRestocks.forEach((r) => {
       const movementRef = db.collection('stockMovements').doc()
       const movement: WithFieldValue<StockMovement> = {
         movementId: movementRef.id,

@@ -256,6 +256,61 @@ describe('processReturn', () => {
     expect(movements[0]).toMatchObject({ qty: 0, unitCost: 1200 })
   })
 
+  it('returns units from either split line (applyDiscounts.ts, docs/SCHEMA.md §21) of a sale-discounted bulk order', async () => {
+    await seedBulkSku()
+    await seedBulkStock(10, 1000)
+    await seedBuyer('buyer1')
+
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      bulkLines: [{ skuCode: BATT, qty: 3 }],
+      lineOverrides: [{ skuCode: BATT, unitPrice: 1000, reason: 'price match' }],
+      saleDiscount: { type: 'amount', value: 500, reason: 'promo' },
+      appliedBy: 'staff-1',
+    })
+    // Two order lines, same skuCode: qty 2 @ $8.33 and qty 1 @ $8.34.
+    expect(quote.lines.filter((l) => l.skuCode === BATT)).toHaveLength(2)
+
+    await confirmOrder(db, { orderId: quote.orderId, paymentMethod: 'cash' })
+    await issueInvoice(db, { orderId: quote.orderId })
+
+    // First return drains exactly the first split line (qty 2 @ $8.33).
+    const return1 = await processReturn(db, {
+      orderId: quote.orderId,
+      lines: [{ skuCode: BATT, qty: 2, reason: 'DOA', disposition: 'restock' }],
+    })
+    expect(return1.subtotal).toBe(1666) // 2 * 833
+
+    let stock = (await db.collection('bulkStock').doc(BATT).get()).data()!
+    expect(stock.qtyOnHand).toBe(9) // 7 + 2
+
+    // Second return drains the remaining 1 unit, from the second split line
+    // (qty 1 @ $8.34) — pooled consumption picks up where the first left off.
+    const return2 = await processReturn(db, {
+      orderId: quote.orderId,
+      lines: [{ skuCode: BATT, qty: 1, reason: 'DOA', disposition: 'restock' }],
+    })
+    expect(return2.subtotal).toBe(834)
+
+    stock = (await db.collection('bulkStock').doc(BATT).get()).data()!
+    expect(stock.qtyOnHand).toBe(10) // fully restocked
+
+    // A third return against the now-exhausted pool (qty 3 total) is rejected.
+    await expect(
+      processReturn(db, {
+        orderId: quote.orderId,
+        lines: [{ skuCode: BATT, qty: 1, reason: 'DOA', disposition: 'restock' }],
+      }),
+    ).rejects.toThrow(/remain un-returned/)
+
+    const movements = (await db.collection('stockMovements').where('type', '==', 'return').get()).docs.map((d) =>
+      d.data(),
+    )
+    expect(movements).toHaveLength(2)
+    expect(movements.map((m) => m.qty).sort()).toEqual([1, 2])
+    expect(movements.every((m) => m.skuCode === BATT && m.unitCost === 1000)).toBe(true)
+  })
+
   it('assigns sequential credit note numbers across different returns, separate from invoice numbers', async () => {
     await seedSku()
     await seedItem('item1')

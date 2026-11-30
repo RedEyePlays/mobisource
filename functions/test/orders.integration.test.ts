@@ -721,6 +721,77 @@ describe('discounts', () => {
     expect(confirmed.subtotal).toBe(7500)
   })
 
+  it('splits 3 units at $10.00 with $5.00 off into 2×$8.33 + 1×$8.34, decrementing bulkStock once by the full qty and writing one sale ledger row per line', async () => {
+    await seedBulkSku()
+    await seedBulkStock(10, 1000)
+    await seedBuyer('buyer1')
+
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      bulkLines: [{ skuCode: BATT, qty: 3 }],
+      lineOverrides: [{ skuCode: BATT, unitPrice: 1000, reason: 'price match' }],
+      saleDiscount: { type: 'amount', value: 500, reason: 'promo' },
+      appliedBy: 'staff-1',
+    })
+
+    const battLines = quote.lines.filter((l) => l.skuCode === BATT)
+    expect(battLines).toHaveLength(2)
+    expect(battLines).toEqual([
+      expect.objectContaining({ unitPrice: 833, qty: 2 }),
+      expect.objectContaining({ unitPrice: 834, qty: 1 }),
+    ])
+    expect(battLines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0)).toBe(2500)
+    expect(quote.subtotal).toBe(2500)
+
+    await confirmOrder(db, { orderId: quote.orderId, paymentMethod: 'cash' })
+
+    // Decremented once by the combined qty (3), not per split line.
+    const stock = (await db.collection('bulkStock').doc(BATT).get()).data()!
+    expect(stock.qtyOnHand).toBe(7)
+
+    // But one 'sale' ledger row per line, matching each line's own qty.
+    const saleMovements = (await db.collection('stockMovements').where('type', '==', 'sale').get()).docs.map(
+      (d) => d.data(),
+    )
+    expect(saleMovements).toHaveLength(2)
+    expect(saleMovements.map((m) => -m.qty).sort()).toEqual([1, 2])
+    expect(saleMovements.every((m) => m.skuCode === BATT && m.unitCost === 1000)).toBe(true)
+  })
+
+  it('a sale discount that divides evenly within a multi-unit bulk line is unchanged from today — no split', async () => {
+    await seedBulkSku()
+    await seedBulkStock(10, 1000)
+    await seedBuyer('buyer1')
+
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      bulkLines: [{ skuCode: BATT, qty: 4 }],
+      lineOverrides: [{ skuCode: BATT, unitPrice: 1000, reason: 'price match' }],
+      saleDiscount: { type: 'amount', value: 40, reason: 'promo' }, // $4000 - $0.40 = $3960, /4 = $9.90 exactly
+      appliedBy: 'staff-1',
+    })
+
+    const battLines = quote.lines.filter((l) => l.skuCode === BATT)
+    expect(battLines).toEqual([expect.objectContaining({ unitPrice: 990, qty: 4 })])
+  })
+
+  it('never splits a serialized line, however the discount lands', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      itemIds: ['item1'],
+      lineOverrides: [{ itemId: 'item1', unitPrice: 10007, reason: 'odd price' }],
+      saleDiscount: { type: 'percent', value: 10, reason: 'promo' },
+      appliedBy: 'staff-1',
+    })
+
+    expect(quote.lines).toHaveLength(1)
+    expect(quote.lines[0].qty).toBe(1)
+  })
+
   it('tampered request: a client-supplied unitPrice on a line is ignored — the server resolves its own', async () => {
     await seedSku()
     await seedItem('item1')
