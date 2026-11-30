@@ -100,9 +100,17 @@ purchaseDate     timestamp user-entered — the day of the deal, not the day it 
 source           string    local | china | trade-in
 supplierRef      string    kept for old data; new intake fills it with the supplier's
                             name, snapshotted from supplierId — see §19
-supplierId       string    the supplier this donor was bought from — see §19. A doc
-                            written before this field existed has none; every reader
-                            treats that the same as '', no backfill migration
+supplierId       string    the supplier this donor was bought from — see §19. ''
+                            means walk-in / unknown: single-phone intake accepts no
+                            supplier at all, since a phone bought from the public has
+                            none (and doesn't read `suppliers` in that case). A batch
+                            (receivePhoneBatch, §19) always sets a real one — a deal
+                            always has a counterparty. A doc written before this
+                            field existed has none; every reader treats that the same
+                            as '', no backfill migration — '' is the one way to say
+                            "no supplier" everywhere, deliberately not a second
+                            "Walk-in" supplier doc, which would split every
+                            per-supplier report in two
 batchId          string    the phoneBatches doc this donor came from, '' for a
                             single-phone intake — see §19. Same no-backfill treatment
                             as supplierId
@@ -281,11 +289,16 @@ tier             string    standard | preferred | partner
 terms            string    prepay | net7 | net15
 contact          object
 taxStatus        string    taxable | exempt | zeroRated — default taxable, see §11
+country          string    ISO 3166-1 alpha-2 — default CA, see §20
 ```
 
 A buyer doc written before `taxStatus` existed has no such field at all —
 every read site treats a missing field the same as `taxable`
-(`buyer.taxStatus ?? 'taxable'`), so there is no backfill migration.
+(`buyer.taxStatus ?? 'taxable'`), so there is no backfill migration. The
+same is true of `country`, added later still: a missing field reads as
+`CA` everywhere, no backfill. `country` is never used to infer `taxStatus`
+— whether a buyer is zero-rated is a tax decision a person makes per buyer,
+not something a country code should silently imply (§20).
 
 `tier` is ordered worst-to-best for the buyer: `standard` is the default,
 `partner` is the best (e.g. a high-volume repeat account). Named this way —
@@ -297,15 +310,15 @@ pricing rule below.
 ```
 orderId          string
 buyerId          string
-lines            array     [{ skuCode, itemId?, qty, unitPrice, unitCost }]
-subtotal         number    cents — Σ unitPrice × qty across lines
-tax              number    cents — see §11; 0 for an exempt/zeroRated buyer
+lines            array     [{ skuCode, itemId?, qty, unitPrice, unitCost, unitPriceOriginal? }]
+subtotal         number    cents, always CAD — Σ unitPrice × qty across lines
+tax              number    cents, always CAD — see §11; 0 for an exempt/zeroRated buyer
 taxRateBps       number    the rate actually applied, basis points (1300 = 13%);
                             0 for an exempt/zeroRated buyer even though a
                             nonzero rate was configured — see §11
 taxStatus        string    the buyer's taxStatus *as of confirm* — snapshotted
                             here so it can never drift from what was charged
-total            number    cents — subtotal + tax
+total            number    cents, always CAD — subtotal + tax
 status           string    quoted | confirmed | shipped | paid | cancelled — see §14
 createdAt        timestamp
 confirmedAt      timestamp | null — set once, by confirmOrder; null while
@@ -313,6 +326,17 @@ confirmedAt      timestamp | null — set once, by confirmOrder; null while
                             by this, not createdAt, since a wholesale quote
                             can sit for days before it's confirmed.
 paymentMethod    string    cash | card | eTransfer | null — see §8
+currency         string    CAD | USD — default CAD, see §20. Changes nothing
+                            about subtotal/tax/total/lines[].unitPrice/unitCost
+                            above, which always mean CAD regardless of this
+                            value — currency only decides which fields below
+                            are populated.
+fxRate           number | null — the rate used to convert this order's USD
+                            figures to CAD. Provisional at quote time, frozen
+                            at confirm exactly like taxRateBps. null for CAD.
+subtotalOriginal number | null — the USD subtotal (Σ lines[].unitPriceOriginal)
+                            this order's CAD subtotal was converted from.
+                            null for CAD — see §20.
 ```
 
 `tax`, `taxRateBps`, `taxStatus`, and `total` are all computed fresh by
@@ -333,6 +357,13 @@ serialized line but can be more than 1 for a bulk line.
 `paymentMethod` is set by `confirmOrder`, not `createOrder` — a quote has no
 payment yet. It stays `null` for an on-account wholesale order (no
 cash-register payment involved); a counter sale always sets it.
+
+`unitPriceOriginal` is set per line only on a USD order (§20) — the entered
+USD price for that line, in USD cents. A USD order is serialized-items-only
+(`itemId` always set, `qty` always 1 — see §20), so `unitPriceOriginal` is
+also that line's total. `unitPrice` above is still the authoritative CAD
+figure every report reads; it is never derived back from `unitPriceOriginal`
+at read time, only computed once, at quote/confirm time, from it.
 
 #### Line pricing: buyer tier vs. quantity break
 
@@ -781,8 +812,9 @@ issuedAt         timestamp
 business         object    config/business, copied in at issue time
 buyerName        string    copied from the buyer at issue time
 buyerTerms       string    copied from the buyer at issue time
-lines            array     [{ skuCode, description, qty, unitPrice, lineTotal }]
-subtotal, taxRateBps, tax, total   copied straight from the confirmed order
+lines            array     [{ skuCode, description, qty, unitPrice, lineTotal, unitPriceOriginal? }]
+subtotal, taxRateBps, tax, total   copied straight from the confirmed order, always CAD
+currency, fxRate, subtotalOriginal   copied straight from the confirmed order — see §20
 ```
 
 `description` is composed once, at issue time, from the SKU catalog
@@ -790,6 +822,10 @@ subtotal, taxRateBps, tax, total   copied straight from the confirmed order
 to that SKU never touches an invoice that already shipped with the old
 description. Same reasoning for `business`, `buyerName`, and `buyerTerms`:
 each is a snapshot, not a reference.
+
+A USD order's invoice prints its line prices, subtotal, tax, and total in
+USD, with "USD" next to every amount — see §20 for how. A CAD order's
+invoice is byte-identical to one issued before `currency` existed.
 
 ### `counters/invoices`
 
@@ -837,13 +873,16 @@ returns/{returnId}
   returnId       string
   orderId        string
   lines          array     [{ skuCode, itemId?, qty, reason, disposition,
-                              unitPrice, unitCost }]
-  subtotal       number    cents — Σ unitPrice × qty across all returned
-                            lines, refunded regardless of disposition
+                              unitPrice, unitCost, unitPriceOriginal? }]
+  subtotal       number    cents, always CAD — Σ unitPrice × qty across all
+                            returned lines, refunded regardless of disposition
   taxRateBps     number    copied from the order's frozen taxRateBps
   tax            number    cents — the proportional tax reversed
-  total          number    cents — subtotal + tax, the amount credited
+  total          number    cents, always CAD — subtotal + tax, the amount credited
   createdAt      timestamp
+  currency       string    snapshotted from the order — see §20
+  fxRate         number | null   snapshotted from the order's own frozen
+                            rate, never "today's" rate — see §20
 ```
 
 `reason`: `DOA | wrongPart | changedMind`. `disposition`: `restock |
@@ -924,9 +963,11 @@ creditNotes/{returnId}   -- doc ID = the return event's own id (1:1)
                               note should always agree with the invoice it
                               credits
   lines            array     [{ skuCode, description, qty, unitPrice,
-                              lineTotal }] — description reused from the
-                              invoice's own line, same reasoning as above
-  subtotal, taxRateBps, tax, total   the amount credited (see below)
+                              lineTotal, unitPriceOriginal? }] — description
+                              reused from the invoice's own line, same
+                              reasoning as above
+  subtotal, taxRateBps, tax, total   the amount credited, always CAD (see below)
+  currency, fxRate   snapshotted from the return/order — see §20
 ```
 
 **Reversing the proportional tax:** decision made without asking —
@@ -942,6 +983,14 @@ would drift under repeated partial returns.
 `getCreditNotePdf({ returnId })` renders the frozen `creditNotes/{returnId}`
 doc to PDF, the same fresh-every-call, frozen-record pattern as
 `getInvoicePdf` (§12).
+
+A return on a USD order refunds at **that order's own frozen `fxRate`**,
+never "today's" rate — `processReturn` builds the refund from
+`order.lines[].unitPrice`, which is already the frozen CAD figure, so the
+refund amount itself needs no conversion at return time; only the
+`currency`/`fxRate` snapshot on `returns`/`creditNotes` and the credit
+note's own USD rendering are new. The restock/write-off ledger movement
+(above) is always in CAD, same as every other `stockMovements` row (§20).
 
 ### Margin report
 
@@ -959,6 +1008,14 @@ unit — the sale really is void, so nothing should look like a loss there.
 Bulk returns are outside `marginBySku`'s scope, same as bulk sales
 already are (§8's "Known gap") — bulk items have no per-unit
 `stockItems` doc for the report to key off of.
+
+**Net margin** (§20): `marginBySku` takes an optional second argument, a
+`Map<itemId, Cents>` of each sold item's share of its order's sale costs,
+and adds a `totalNetMargin` column next to the existing (gross)
+`totalMargin` — `null` when no share map is supplied, so a caller that
+hasn't wired up order costs renders unchanged rather than showing a
+misleading $0 everywhere. See §20 for how the shares themselves are
+computed.
 
 ---
 
@@ -1203,10 +1260,18 @@ are staff-only callables, same shape as `buyers.ts`. An inactive supplier
 stays readable (old phones still point at it) but is rejected by both
 `receivePhoneBatch` and single-phone `intakeDonor` for a new purchase.
 
-Single-phone intake (`intakeDonor`) now takes `supplierId` instead of a
-free-text box, looks the supplier up, and snapshots its current name into
+Single-phone intake (`intakeDonor`) takes `supplierId` instead of a
+free-text box, but it's optional — a walk-in or trade-in from the public
+has no supplier. Missing or `''` means walk-in/unknown: `supplierId` and
+`supplierRef` are both stored as `''`, and `suppliers` is never read at
+all. When a supplier *is* given, behaviour is unchanged from before: it
+must exist and be active, and its current name is snapshotted into
 `supplierRef` — the same snapshot reasoning as everywhere else in this
-doc: renaming a supplier later must never rewrite a donor's history.
+doc, so a later rename never rewrites a donor's history. A non-string
+`supplierId` is still rejected outright — that can only be a caller bug,
+never a legitimate "no supplier." Batches (`receivePhoneBatch`) are
+unchanged: a supplier is still required and must be active, since a deal
+always has a counterparty.
 
 ### Purchase batches (`phoneBatches`, §3)
 
@@ -1286,3 +1351,149 @@ warnings are shown before returning to the list.
 
 Single-phone intake (`DonorForm`) picks the supplier from the same
 dropdown instead of typing a free-text ref.
+
+---
+
+## 20. Overseas sales: buyer country, USD orders, and sale costs
+
+Most parts sell locally, in CAD. Some — usually screens, picked
+part-by-part at sale time (§4: a torn-down donor's parts are each their
+own `stockItem`) — ship overseas, often priced and paid in USD, and carry
+extra costs (shipping, courier, payment fees) a local counter sale never
+has. Three additions, all additive: nothing already stored changes shape
+or meaning.
+
+### Buyer country
+
+`buyers.country` (§3): ISO 3166-1 alpha-2, default `CA`. Validated against
+a real hardcoded list (`functions/src/lib/iso3166.ts`), not just a
+two-letter shape check — `'ZZ'` is rejected. Deliberately **not** used to
+infer `taxStatus` — zero-rating is a tax decision a person makes per
+buyer, and a country code silently implying it would take that decision
+away from them.
+
+### The whole risk: never let CAD and USD mix up
+
+Every money field that existed before this section — `salesOrders`'s
+`subtotal`/`tax`/`total`/`lines[].unitPrice`/`unitCost`,
+`stockMovements.unitCost`, everything every report already reads — **stays
+CAD**, unconditionally, regardless of an order's `currency`. A USD figure
+is never written into one of those fields, converted or not. Every new USD
+field instead carries its currency in its own name —
+`unitPriceOriginal`, `subtotalOriginal` — with a `currency`/`fxRate` field
+beside it, never a field that means "CAD or USD depending on the order."
+
+That naming convention is backed by the type system, not just discipline:
+`Cents` (CAD, existing) and `ForeignCents` (any other currency, new — see
+`functions/src/lib/types.ts` / `src/types.ts`) are two separate branded
+`number` types, deliberately not one reused as the other. Passing a
+`ForeignCents` value into a `Cents` field, or vice versa, is a compile
+error, not a bug report. (A single `ForeignCents` brand, not one per
+currency, was enough: today only USD exists, and both the type and the
+field beside it — `currency: 'CAD' | 'USD'` — already say so.)
+
+### Orders in CAD or USD
+
+`salesOrders.currency` (§3): `'CAD' | 'USD'`, default `CAD` (a doc from
+before this field existed has none; every reader treats that as `CAD`, no
+backfill). A USD order is **serialized-items-only** — `createOrder`
+rejects `bulkLines` when `currency` is `'USD'` — matching how an overseas
+deal actually happens here: individual parts chosen off a torn-down donor,
+never a quantity-break bulk sale, so there's no per-unit CAD-rounding
+problem to solve for a `qty > 1` line.
+
+**Pricing a USD line.** The client supplies `unitPricesOriginal` (USD
+cents, one per `itemId`, same order) instead of letting `resolveLinePrice`
+(§3's tier/quantity-break pricing) resolve it — an overseas deal is
+individually negotiated, not off the standard price list. Each line's
+`unitPriceOriginal` is stored verbatim. The USD subtotal is converted to
+CAD **once**, then that CAD total is spread back across lines in
+proportion to their USD amounts — never each line converted separately,
+the same method `splitPhoneBatchCost` (§19) uses for a USD phone batch,
+now shared as `proportionalSplit.ts` / `convertOrderCurrency.ts`
+(floor-division, remainder to the largest weight, so the lines always sum
+to exactly the once-converted total).
+
+**Freezing the rate.** `fxRate` behaves exactly like `taxRateBps` (§11):
+`createOrder` computes a provisional CAD split as a preview (so the quote
+screen shows a realistic number), and `confirmOrder` takes a fresh `fxRate`
+— "today's rate" — recomputes the CAD split from the already-frozen
+`unitPriceOriginal` values, and writes that as final. Once confirmed,
+nothing — not a later call, not a changed rate — can move the stored CAD
+figures again; the existing `status !== 'quoted'` guard that already
+stops a double-confirm is what enforces this. `confirmOrder` asserts, every
+time it confirms a USD order: Σ line CAD prices == CAD subtotal, and CAD
+subtotal == round(USD subtotal × rate) — both true by construction of
+`convertOrderLinesToCAD`, asserted explicitly anyway, at the one moment
+these figures are frozen forever.
+
+**Tax.** Computed exactly as before (§11), on the CAD subtotal, using the
+unchanged `calculateTax` formula — nothing is added to or read from a
+separate USD tax figure, so the HST report (§17) cannot double-count a
+USD order: its `tax` field means exactly what it always meant. A
+USD-equivalent tax/subtotal/total is derived purely for **display**, at
+PDF-render time, by dividing the frozen CAD figures by the frozen `fxRate`
+— never stored, never read back by any report.
+
+**Invoices, credit notes, returns** (§12/§13): a USD order's invoice and
+credit note print every amount in USD, with "USD" printed next to it — a
+CAD order's invoice/credit note is byte-identical to one issued before
+this section existed. A return on a USD order refunds at **that order's
+own frozen `fxRate`** (snapshotted onto `returns`/`creditNotes`), never
+"today's" rate; the restock/write-off ledger movement stays CAD, as it
+always was.
+
+### Sale costs
+
+```
+salesOrders/{orderId}/costs/{costId}
+  costId         string
+  orderId        string
+  type           string    shipping | courier | paymentFee | other
+  currency       string    CAD | USD — the currency the cost was actually
+                            incurred in
+  amount         number    cents, in `currency`'s own currency — informational
+                            snapshot only
+  amountCAD      number    cents — `amount` converted to CAD at the order's
+                            own frozen `fxRate` (1:1 if `currency` is CAD);
+                            the only field any report ever sums
+  note           string
+  addedAt        timestamp
+```
+
+Added via the `addOrderCost` callable, to a `confirmed`/`shipped`/`paid`
+order only — never a `quoted` or `cancelled` one, since a cost only exists
+once a sale actually happened, and costs typically arrive *after* confirm
+(a courier invoice, a PayPal fee statement, usually days later). A USD
+cost can only be added to a USD order — there is no frozen `fxRate` to
+convert it at otherwise.
+
+**Append-only, like `stockMovements` (rule 4):** a correction is a new
+entry with a negative `amountCAD`, never an edit to an earlier one. A
+order's total cost is always Σ `amountCAD` across its `costs` docs,
+recomputed on read, never cached.
+
+Read via `collectionGroup('costs')` for the reports layer (every order's
+costs at once) — Firestore only matches a cross-collection query against a
+recursive-wildcard rules pattern (`match /{path=**}/costs/{costId}`), not
+the equivalent fixed nested path, so the rules are written that way
+specifically to support this query.
+
+### Net margin
+
+Per-item net margin = `soldPrice` − `allocatedCost` − that item's share of
+its own order's `costs`, the share split proportional to sale price within
+the order (same `proportionalSplit` shape as everything else here), shares
+always summing to exactly the order's total cost. **Never stored** —
+`netCostSharesByItem` (`src/reports/aggregations.ts`) recomputes it from
+`salesOrders` + `costs` every time the report runs, so a cost added after
+the fact is picked up automatically, with no stale cached share to
+invalidate. Scoped to serialized items only (bulk lines have no `itemId`
+to key a share on) — matching every worked example here, an overseas
+screen sale, never the separate bulk/local-vs-export reports this change
+doesn't touch.
+
+`marginBySku` (§9/§13) takes this share map as an optional second
+argument and adds a `totalNetMargin` column next to the existing (gross)
+`totalMargin` — `null`, not `0`, when no share map is supplied, so a
+caller that hasn't wired up order costs renders unchanged.
