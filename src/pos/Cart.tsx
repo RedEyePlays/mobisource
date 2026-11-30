@@ -1,4 +1,5 @@
 import { resolveLinePrice } from './resolveLinePrice'
+import { skuDescription } from './skuDescription'
 import type { CartLine } from './cart'
 import type { Buyer, Cents } from '../types'
 
@@ -7,7 +8,7 @@ function formatCents(cents: Cents) {
 }
 
 function lineLabel(line: CartLine): string {
-  return `${line.sku.partType} · ${line.sku.model}${line.kind === 'item' ? ` · Grade ${line.grade}` : ''}`
+  return skuDescription(line.sku)
 }
 
 export default function Cart({

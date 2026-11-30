@@ -1,6 +1,7 @@
 import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { Timestamp } from 'firebase-admin/firestore'
 import { cents } from './types.js'
+import { skuDescription } from './skuDescription.js'
 import type { Buyer, BusinessConfig, Invoice, InvoiceCounter, InvoiceLine, SalesOrder, Sku } from './types.js'
 
 const REALIZED_ORDER_STATUSES: readonly SalesOrder['status'][] = ['confirmed', 'shipped', 'paid']
@@ -72,7 +73,7 @@ export async function issueInvoice(db: Firestore, { orderId }: IssueInvoiceInput
     const lines: InvoiceLine[] = order.lines.map((line, i) => {
       const skuSnap = skuSnaps[i]
       const sku = skuSnap.exists ? (skuSnap.data() as Sku) : null
-      const description = sku ? `${sku.partType} · ${sku.model} · Grade ${sku.grade}` : line.skuCode
+      const description = sku ? skuDescription(sku) : line.skuCode
       return {
         skuCode: line.skuCode,
         description,
