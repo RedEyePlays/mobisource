@@ -144,4 +144,39 @@ describe('closeDay', () => {
       closeDay(db, { date: '2026-08-31', fromMs: DAY_FROM, toMs: DAY_TO, countedCash: -1 }),
     ).rejects.toThrow(/countedCash/)
   })
+
+  it('sums a split-payment order by payment, not by order — $60 cash/$40 card, not $100 cash', async () => {
+    await seedOrder({
+      paymentMethod: null,
+      payments: [
+        { method: 'cash', amount: 6000 },
+        { method: 'card', amount: 4000 },
+      ],
+      total: 10000,
+    })
+
+    const result = await closeDay(db, { date: '2026-08-31', fromMs: DAY_FROM, toMs: DAY_TO, countedCash: 6000 })
+
+    expect(result.cashSalesTotal).toBe(6000)
+    expect(result.cardSalesTotal).toBe(4000)
+    expect(result.eTransferSalesTotal).toBe(0)
+  })
+
+  it('still totals an old single-paymentMethod order correctly alongside a split one', async () => {
+    await seedOrder({ paymentMethod: 'cash', total: 1000 }) // old shape, no payments field at all
+    await seedOrder({
+      paymentMethod: null,
+      payments: [
+        { method: 'cash', amount: 2000 },
+        { method: 'eTransfer', amount: 500 },
+      ],
+      total: 2500,
+    })
+
+    const result = await closeDay(db, { date: '2026-08-31', fromMs: DAY_FROM, toMs: DAY_TO, countedCash: 3000 })
+
+    expect(result.cashSalesTotal).toBe(3000) // 1000 + 2000
+    expect(result.eTransferSalesTotal).toBe(500)
+    expect(result.cardSalesTotal).toBe(0)
+  })
 })

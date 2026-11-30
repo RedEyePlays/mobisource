@@ -572,6 +572,71 @@ describe('salesSummaryByPaymentMethod', () => {
     )
     expect(report.grandTotal.orderCount).toBe(1)
   })
+
+  it('buckets a split-payment order by payment, not by order — $60 cash/$40 card, not $100 cash', () => {
+    const report = salesSummaryByPaymentMethod(
+      [
+        order({
+          paymentMethod: null,
+          payments: [
+            { method: 'cash', amount: cents(6000) },
+            { method: 'card', amount: cents(4000) },
+          ],
+          subtotal: cents(8850),
+          tax: cents(1150),
+          total: cents(10000),
+        }),
+      ],
+      RANGE,
+    )
+    const cashRow = report.byMethod.find((r) => r.method === 'cash')!
+    const cardRow = report.byMethod.find((r) => r.method === 'card')!
+    expect(cashRow.total).toBe(6000)
+    expect(cardRow.total).toBe(4000)
+    expect(cashRow.orderCount).toBe(1)
+    expect(cardRow.orderCount).toBe(1)
+    // subtotal/tax prorated by payment amount, summing exactly back to the order's own.
+    expect(cashRow.subtotal + cardRow.subtotal).toBe(8850)
+    expect(cashRow.tax + cardRow.tax).toBe(1150)
+    expect(report.grandTotal.total).toBe(10000)
+  })
+
+  it("grand total still equals Σ order totals across a mix of split and single-method orders", () => {
+    const report = salesSummaryByPaymentMethod(
+      [
+        order({ total: cents(1130) }), // single cash, legacy shape
+        order({
+          paymentMethod: null,
+          payments: [{ method: 'cash', amount: cents(500) }, { method: 'eTransfer', amount: cents(300) }],
+          subtotal: cents(700),
+          tax: cents(100),
+          total: cents(800),
+        }),
+        order({ paymentMethod: null, total: cents(2000) }), // on-account
+      ],
+      RANGE,
+    )
+    expect(report.grandTotal.total).toBe(1130 + 800 + 2000)
+  })
+
+  it('still totals an old single-paymentMethod order correctly alongside a split one', () => {
+    const report = salesSummaryByPaymentMethod(
+      [
+        order({ paymentMethod: 'cash', total: cents(1000), subtotal: cents(885), tax: cents(115) }),
+        order({
+          paymentMethod: null,
+          payments: [{ method: 'cash', amount: cents(2000) }],
+          subtotal: cents(1770),
+          tax: cents(230),
+          total: cents(2000),
+        }),
+      ],
+      RANGE,
+    )
+    const cashRow = report.byMethod.find((r) => r.method === 'cash')!
+    expect(cashRow.total).toBe(3000)
+    expect(cashRow.orderCount).toBe(2)
+  })
 })
 
 describe('hstRemittanceReport', () => {

@@ -1,5 +1,6 @@
-import type { Cents, DonorStatus, PaymentMethod, SalesOrderStatus, StockItemStatus } from '../types'
+import type { Cents, DonorStatus, Payment, PaymentMethod, SalesOrderStatus, StockItemStatus } from '../types'
 import { cents } from '../types'
+import { orderPayments } from '../pos/orderPayments'
 
 // ---------------------------------------------------------------------------
 // Donor ROI by model — docs/SCHEMA.md §7.
@@ -294,7 +295,8 @@ export interface StockItemForYield {
 
 export interface SkuModelInput {
   skuCode: string
-  model: string
+  /** Part only — an accessory SKU has none, and is already excluded here since it never produces a stockItem in the first place. */
+  model?: string
 }
 
 export interface YieldRow {
@@ -483,6 +485,8 @@ const PAYMENT_METHOD_BUCKETS: readonly PaymentMethodBucket[] = ['cash', 'card', 
 
 export interface SalesOrderForSummary {
   paymentMethod: PaymentMethod | null
+  /** docs/SCHEMA.md §21 — read through orderPayments(), never directly: an old order has none. */
+  payments?: Payment[]
   confirmedAt: TimestampLike | null
   subtotal: Cents
   tax: Cents
@@ -528,12 +532,33 @@ export function salesSummaryByPaymentMethod(
     const confirmedAtMs = order.confirmedAt.toDate().getTime()
     if (confirmedAtMs < fromMs || confirmedAtMs > toMs) continue
 
-    const bucket: PaymentMethodBucket = order.paymentMethod ?? 'account'
-    const row = totals.get(bucket)!
-    row.orderCount += 1
-    row.subtotal += order.subtotal
-    row.tax += order.tax
-    row.total += order.total
+    // docs/SCHEMA.md §21 — bucketed by payment, not by order: a split sale
+    // contributes one entry (and its own share of orderCount) to each
+    // method it actually paid with. subtotal/tax have no natural per-
+    // payment split of their own, so they're prorated across this order's
+    // own payments by amount (splitProportionally, same shape as
+    // netCostSharesByItem above) — each order's own shares always sum back
+    // to exactly its own subtotal/tax, so nothing drifts in aggregate.
+    const payments = orderPayments({ payments: order.payments, paymentMethod: order.paymentMethod, total: order.total })
+    if (payments.length === 0) {
+      const row = totals.get('account')!
+      row.orderCount += 1
+      row.subtotal += order.subtotal
+      row.tax += order.tax
+      row.total += order.total
+      continue
+    }
+
+    const amounts = payments.map((p) => p.amount)
+    const subtotalShares = splitProportionally(order.subtotal, amounts)
+    const taxShares = splitProportionally(order.tax, amounts)
+    payments.forEach((payment, i) => {
+      const row = totals.get(payment.method)!
+      row.orderCount += 1
+      row.subtotal += subtotalShares[i]
+      row.tax += taxShares[i]
+      row.total += payment.amount
+    })
   }
 
   const byMethod: PaymentMethodSummaryRow[] = PAYMENT_METHOD_BUCKETS.map((method) => {
