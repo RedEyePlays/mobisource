@@ -53,6 +53,8 @@ export const getCreditNotePdf = onCall<GetCreditNotePdfInput>(async (request) =>
       taxRateBps: creditNote.taxRateBps,
       tax: creditNote.tax,
       total: creditNote.total,
+      currency: creditNote.currency,
+      fxRate: creditNote.fxRate,
     })
 
     return {

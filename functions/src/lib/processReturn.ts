@@ -191,6 +191,7 @@ export async function processReturn(
       disposition: r.disposition,
       unitPrice: r.orderLine.unitPrice,
       unitCost: r.orderLine.unitCost,
+      ...(r.orderLine.unitPriceOriginal != null ? { unitPriceOriginal: r.orderLine.unitPriceOriginal } : {}),
     }))
 
     const subtotal = cents(returnLines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0))
@@ -207,7 +208,15 @@ export async function processReturn(
       qty: line.qty,
       unitPrice: line.unitPrice,
       lineTotal: cents(line.unitPrice * line.qty),
+      ...(line.unitPriceOriginal != null ? { unitPriceOriginal: line.unitPriceOriginal } : {}),
     }))
+
+    // A refund on a USD order uses that order's own frozen currency/fxRate
+    // — snapshotted here, never "today's" rate (docs/SCHEMA.md §20). The
+    // refund amount itself is already correct in CAD: it's built from
+    // order.lines[].unitPrice, the order's own frozen CAD price.
+    const returnCurrency = order.currency ?? 'CAD'
+    const returnFxRate = order.fxRate ?? null
 
     // --- Writes ---
 
@@ -220,6 +229,8 @@ export async function processReturn(
       tax,
       total,
       createdAt: FieldValue.serverTimestamp(),
+      currency: returnCurrency,
+      fxRate: returnFxRate,
     }
     tx.set(returnRef, returnDoc)
 
@@ -239,6 +250,8 @@ export async function processReturn(
       taxRateBps: order.taxRateBps,
       tax,
       total,
+      currency: returnCurrency,
+      fxRate: returnFxRate,
     }
     tx.set(creditNoteRef, creditNote)
     tx.set(counterRef, { last: creditNoteNumber } satisfies WithFieldValue<CreditNoteCounter>)

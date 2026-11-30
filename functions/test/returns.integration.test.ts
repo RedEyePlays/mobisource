@@ -388,4 +388,46 @@ describe('processReturn', () => {
     expect(orderAfter).toEqual(orderBefore)
     expect(await countDocs('stockMovements')).toBe(2) // the original sale + the new return
   })
+
+  it("refunds a USD order's return at the order's own frozen rate, in CAD in the ledger, USD on the credit note", async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      itemIds: ['item1'],
+      currency: 'USD',
+      fxRate: 1.3,
+      unitPricesOriginal: [28000],
+    })
+    await confirmOrder(db, { orderId: quote.orderId, fxRate: 1.38 })
+    await issueInvoice(db, { orderId: quote.orderId })
+
+    const result = await processReturn(db, {
+      orderId: quote.orderId,
+      lines: [{ skuCode: SCRN, itemId: 'item1', qty: 1, reason: 'DOA', disposition: 'restock' }],
+    })
+
+    const frozenCadPrice = Math.round(28000 * 1.38)
+    expect(result.subtotal).toBe(frozenCadPrice)
+
+    const returnDoc = (await db.collection('returns').doc(result.returnId).get()).data()!
+    expect(returnDoc.currency).toBe('USD')
+    expect(returnDoc.fxRate).toBe(1.38) // the order's own frozen rate, not some later "today's rate"
+    expect(returnDoc.lines[0].unitPriceOriginal).toBe(28000)
+    expect(returnDoc.lines[0].unitPrice).toBe(frozenCadPrice)
+
+    const creditNote = (await db.collection('creditNotes').doc(result.returnId).get()).data()!
+    expect(creditNote.currency).toBe('USD')
+    expect(creditNote.fxRate).toBe(1.38)
+    expect(creditNote.lines[0].unitPriceOriginal).toBe(28000)
+    expect(creditNote.subtotal).toBe(frozenCadPrice)
+
+    // The restocking/refund ledger movement is always in CAD, same as any other return.
+    const movements = (await db.collection('stockMovements').where('type', '==', 'return').get()).docs.map((d) =>
+      d.data(),
+    )
+    expect(movements).toHaveLength(1)
+    expect(movements[0].unitCost).toBe(16925)
+  })
 })

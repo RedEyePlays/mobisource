@@ -36,6 +36,8 @@ export const getInvoicePdf = onCall<GetInvoicePdfInput>(async (request) => {
       taxRateBps: invoice.taxRateBps,
       tax: invoice.tax,
       total: invoice.total,
+      currency: invoice.currency,
+      fxRate: invoice.fxRate,
     })
 
     return {
