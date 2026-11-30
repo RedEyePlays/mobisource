@@ -1,4 +1,3 @@
-import type { CallableRequest } from 'firebase-functions/v2/https'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
 import { getFirestore } from 'firebase-admin/firestore'
 import {
@@ -8,16 +7,12 @@ import {
 } from './lib/skus.js'
 import type { CreateSkuInput, UpdateSkuInput, DeactivateSkuInput } from './lib/skus.js'
 import { assignSkuNumbers as assignSkuNumbersCore } from './lib/assignSkuNumbers.js'
+import { requireRole } from './lib/roles.js'
 
-function requireStaff(request: CallableRequest<unknown>): void {
-  const token = request.auth?.token as Record<string, unknown> | undefined
-  if (token?.staff !== true) {
-    throw new HttpsError('permission-denied', 'Staff only.')
-  }
-}
-
+// docs/SCHEMA.md §22 role table: "SKUs: create and edit" is manager+ only
+// — staff can view/print but not create or change a SKU.
 export const createSku = onCall<CreateSkuInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   try {
     return await createSkuCore(getFirestore(), request.data ?? {})
   } catch (err) {
@@ -26,7 +21,7 @@ export const createSku = onCall<CreateSkuInput>(async (request) => {
 })
 
 export const updateSku = onCall<UpdateSkuInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   try {
     return await updateSkuCore(getFirestore(), request.data ?? {})
   } catch (err) {
@@ -35,7 +30,7 @@ export const updateSku = onCall<UpdateSkuInput>(async (request) => {
 })
 
 export const deactivateSku = onCall<DeactivateSkuInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   try {
     return await deactivateSkuCore(getFirestore(), request.data ?? {})
   } catch (err) {
@@ -43,9 +38,15 @@ export const deactivateSku = onCall<DeactivateSkuInput>(async (request) => {
   }
 })
 
-/** One-time backfill, per docs/SCHEMA.md §1 — idempotent, see assignSkuNumbers.ts. */
+/**
+ * One-time backfill, per docs/SCHEMA.md §1 — idempotent, see
+ * assignSkuNumbers.ts. Staff-level: it's an additive, idempotent
+ * maintenance action on the SKU list (no cost data, doesn't change any
+ * SKU's own content) triggered from the same "SKUs: view... print labels"
+ * staff-level screen, not a create/edit action.
+ */
 export const assignSkuNumbers = onCall(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'staff')
   try {
     return await assignSkuNumbersCore(getFirestore())
   } catch (err) {

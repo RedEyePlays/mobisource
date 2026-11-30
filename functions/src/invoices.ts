@@ -1,22 +1,15 @@
-import type { CallableRequest } from 'firebase-functions/v2/https'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
 import { getFirestore } from 'firebase-admin/firestore'
 import { issueInvoice } from './lib/issueInvoice.js'
 import { generateInvoicePdf } from './lib/generateInvoicePdf.js'
-
-function requireStaff(request: CallableRequest<unknown>): void {
-  const token = request.auth?.token as Record<string, unknown> | undefined
-  if (token?.staff !== true) {
-    throw new HttpsError('permission-denied', 'Staff only.')
-  }
-}
+import { requireRole } from './lib/roles.js'
 
 export interface GetInvoicePdfInput {
   orderId?: unknown
 }
 
 export const getInvoicePdf = onCall<GetInvoicePdfInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'staff')
   const orderId = request.data?.orderId
   if (typeof orderId !== 'string' || !orderId) {
     throw new HttpsError('invalid-argument', 'orderId is required.')

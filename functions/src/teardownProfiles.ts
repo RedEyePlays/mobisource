@@ -1,4 +1,3 @@
-import type { CallableRequest } from 'firebase-functions/v2/https'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
 import { getFirestore } from 'firebase-admin/firestore'
 import {
@@ -11,16 +10,10 @@ import type {
   UpdateTeardownProfileInput,
   DeleteTeardownProfileInput,
 } from './lib/teardownProfiles.js'
-
-function requireStaff(request: CallableRequest<unknown>): void {
-  const token = request.auth?.token as Record<string, unknown> | undefined
-  if (token?.staff !== true) {
-    throw new HttpsError('permission-denied', 'Staff only.')
-  }
-}
+import { requireRole } from './lib/roles.js'
 
 export const createTeardownProfile = onCall<CreateTeardownProfileInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   try {
     return await createTeardownProfileCore(getFirestore(), request.data ?? {})
   } catch (err) {
@@ -29,7 +22,7 @@ export const createTeardownProfile = onCall<CreateTeardownProfileInput>(async (r
 })
 
 export const updateTeardownProfile = onCall<UpdateTeardownProfileInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   try {
     return await updateTeardownProfileCore(getFirestore(), request.data ?? {})
   } catch (err) {
@@ -38,7 +31,7 @@ export const updateTeardownProfile = onCall<UpdateTeardownProfileInput>(async (r
 })
 
 export const deleteTeardownProfile = onCall<DeleteTeardownProfileInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   try {
     return await deleteTeardownProfileCore(getFirestore(), request.data ?? {})
   } catch (err) {

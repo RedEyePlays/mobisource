@@ -3,8 +3,9 @@ import type { FormEvent } from 'react'
 import { signInWithEmailAndPassword } from 'firebase/auth'
 import { auth } from './firebase'
 
-// No sign-up flow — accounts are provisioned out-of-band, see
-// scripts/grantStaffClaim.ts.
+// No sign-up flow — the first owner is provisioned out-of-band via
+// scripts/grantRole.ts; every account after that is created from
+// Settings → Users (owner-only).
 export default function SignIn() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')

@@ -1,20 +1,13 @@
-import type { CallableRequest } from 'firebase-functions/v2/https'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
 import { getFirestore } from 'firebase-admin/firestore'
 import { processReturn as processReturnCore } from './lib/processReturn.js'
 import type { ProcessReturnInput } from './lib/processReturn.js'
 import { generateCreditNotePdf } from './lib/generateCreditNotePdf.js'
 import type { CreditNote } from './lib/types.js'
-
-function requireStaff(request: CallableRequest<unknown>): void {
-  const token = request.auth?.token as Record<string, unknown> | undefined
-  if (token?.staff !== true) {
-    throw new HttpsError('permission-denied', 'Staff only.')
-  }
-}
+import { requireRole } from './lib/roles.js'
 
 export const processReturn = onCall<ProcessReturnInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   try {
     return await processReturnCore(getFirestore(), (request.data ?? {}) as ProcessReturnInput)
   } catch (err) {
@@ -27,7 +20,7 @@ export interface GetCreditNotePdfInput {
 }
 
 export const getCreditNotePdf = onCall<GetCreditNotePdfInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   const returnId = request.data?.returnId
   if (typeof returnId !== 'string' || !returnId) {
     throw new HttpsError('invalid-argument', 'returnId is required.')

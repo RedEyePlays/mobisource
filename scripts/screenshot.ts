@@ -1,6 +1,6 @@
 // Dev-only screenshot helper for the UI overhaul PR — not part of the app
 // bundle, not run in CI. Signs in against the emulator (seeded via
-// `npm run seed:emulator` + scripts/grantStaffClaim.ts) and walks every
+// `npm run seed:emulator` + scripts/grantRole.ts) and walks every
 // screen at 390px and 1366px, light and dark.
 //
 // Usage: npx tsx scripts/screenshot.ts <email> <password> <baseUrl> <outDir>
