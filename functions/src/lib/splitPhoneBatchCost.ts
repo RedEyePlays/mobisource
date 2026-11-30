@@ -1,3 +1,4 @@
+import { proportionalSplit } from './proportionalSplit.js'
 import { cents, type Cents } from './types.js'
 
 export interface BatchPhoneCostInput {
@@ -66,36 +67,6 @@ function splitEvenlyAroundPriced(totalCents: number, phones: BatchPhoneCostInput
   }
 
   return result
-}
-
-/**
- * Re-splits an already-converted CAD total across phones in proportion to
- * their paid-currency shares (the `weights`) — the same floor-division-
- * plus-remainder-to-the-largest-weight shape allocateDonorCost uses for
- * teardown cost allocation (§4), applied here to a currency conversion
- * instead of resale-value proportions. BigInt throughout so no
- * floating-point rounding creeps into the split.
- */
-function proportionalSplit(totalCents: number, weights: Cents[]): Cents[] {
-  const totalWeight = weights.reduce((sum, w) => sum + w, 0)
-  if (totalWeight === 0) {
-    return weights.map(() => cents(0))
-  }
-
-  const total = BigInt(totalCents)
-  const totalWeightBig = BigInt(totalWeight)
-
-  const shares = weights.map((w) => cents(Number((total * BigInt(w)) / totalWeightBig)))
-  const allocatedSoFar = shares.reduce((sum, s) => sum + s, 0)
-  const remainder = totalCents - allocatedSoFar
-
-  let highestIndex = 0
-  for (let i = 1; i < weights.length; i++) {
-    if (weights[i] > weights[highestIndex]) highestIndex = i
-  }
-  shares[highestIndex] = cents(shares[highestIndex] + remainder)
-
-  return shares
 }
 
 /**
