@@ -2,11 +2,9 @@ import { useEffect, useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
+import PageHeader from '../components/PageHeader'
+import Money, { formatMoney } from '../components/Money'
 import type { Buyer, Cents, ForeignCents, OrderLine, PurchaseCurrency, StockItem } from '../types'
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
 
 interface CreateOrderResult {
   orderId: string
@@ -109,7 +107,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
     const quoteIsUsd = quote.currency === 'USD'
     return (
       <div className="mx-auto max-w-lg p-4 sm:p-6">
-        <h2 className="page-title mb-4">Review quote</h2>
+        <PageHeader title="Review quote" />
         <div className="table-wrap mb-4">
           <table className="table-base">
             <thead>
@@ -124,12 +122,12 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
                 <tr key={line.itemId}>
                   <td className="font-mono text-sm">{line.skuCode}</td>
                   <td>
-                    {formatCents(line.unitPrice)}
+                    {formatMoney(line.unitPrice)}
                     {line.unitPriceOriginal != null && (
                       <span className="text-muted text-sm"> (${((line.unitPriceOriginal as ForeignCents) / 100).toFixed(2)} USD)</span>
                     )}
                   </td>
-                  <td>{formatCents(line.unitCost)}</td>
+                  <td>{formatMoney(line.unitCost)}</td>
                 </tr>
               ))}
             </tbody>
@@ -145,19 +143,19 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
           )}
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Subtotal (CAD):</span>
-            <span className="num-md">{formatCents(quote.subtotal)}</span>
+            <Money amount={quote.subtotal} size="md" />
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Tax:</span>
-            <span className="num-md">{formatCents(quote.tax)}</span>
+            <Money amount={quote.tax} size="md" />
           </div>
           <div className="flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
             <span className="section-title">Total:</span>
-            <span className="num-hero">{formatCents(quote.total)}</span>
+            <Money amount={quote.total} size="hero" />
           </div>
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Margin:</span>
-            <span className="num-md">{formatCents(margin as Cents)}</span>
+            <Money amount={margin as Cents} size="md" />
           </div>
         </div>
 
@@ -195,7 +193,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="mx-auto max-w-lg p-4 sm:p-6">
-      <h2 className="page-title mb-4">Build order</h2>
+      <PageHeader title="Build order" />
 
       <label className="field mb-4">
         Buyer
