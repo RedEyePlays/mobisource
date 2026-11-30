@@ -382,6 +382,114 @@ describe('confirmOrder', () => {
   })
 })
 
+describe('currency', () => {
+  it('quotes and confirms a USD order, converting the subtotal once and spreading it back across lines', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedItem('item2')
+    await seedBuyer('buyer1', { type: 'exporter' })
+
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      itemIds: ['item1', 'item2'],
+      currency: 'USD',
+      fxRate: 1.38,
+      unitPricesOriginal: [28000, 28000],
+    })
+    expect(quote.currency).toBe('USD')
+    expect(quote.subtotalOriginal).toBe(56000)
+    // round(56000 * 1.38) = 77280, split evenly across two equal USD lines
+    expect(quote.subtotal).toBe(77280)
+    expect(quote.lines.map((l) => l.unitPrice).reduce((a, b) => a + b, 0)).toBe(77280)
+    expect(quote.lines[0].unitPriceOriginal).toBe(28000)
+
+    const confirmed = await confirmOrder(db, { orderId: quote.orderId, fxRate: 1.4 })
+    // confirm re-reads a fresh rate — different from the quote's preview rate
+    expect(confirmed.fxRate).toBe(1.4)
+    expect(confirmed.subtotalOriginal).toBe(56000)
+    expect(confirmed.subtotal).toBe(Math.round(56000 * 1.4))
+
+    const order = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(order.currency).toBe('USD')
+    expect(order.fxRate).toBe(1.4)
+    expect(order.subtotalOriginal).toBe(56000)
+    expect(order.subtotal).toBe(Math.round(56000 * 1.4))
+    const lineSum = (order.lines as { unitPrice: number }[]).reduce((sum, l) => sum + l.unitPrice, 0)
+    expect(lineSum).toBe(order.subtotal)
+
+    const item1 = (await db.collection('stockItems').doc('item1').get()).data()!
+    expect(item1.status).toBe('sold')
+    expect(item1.soldPrice).toBe(order.lines[0].unitPrice)
+  })
+
+  it('rejects bulkLines on a USD order', async () => {
+    await seedBulkSku()
+    await seedBulkStock(50)
+    await seedBuyer('buyer1')
+
+    await expect(
+      createOrder(db, {
+        buyerId: 'buyer1',
+        currency: 'USD',
+        fxRate: 1.38,
+        bulkLines: [{ skuCode: BATT, qty: 2 }],
+      }),
+    ).rejects.toThrow(/serialized item lines/)
+  })
+
+  it('requires fxRate and unitPricesOriginal for a USD order', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+
+    await expect(
+      createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'], currency: 'USD' }),
+    ).rejects.toThrow(/fxRate/)
+
+    await expect(
+      createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'], currency: 'USD', fxRate: 1.38 }),
+    ).rejects.toThrow(/unitPricesOriginal/)
+  })
+
+  it('rejects fxRate supplied for a CAD order, at both create and confirm', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedItem('item2')
+    await seedBuyer('buyer1')
+
+    await expect(
+      createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'], fxRate: 1.3 }),
+    ).rejects.toThrow(/must not be supplied/)
+
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item2'] })
+    await expect(confirmOrder(db, { orderId: quote.orderId, fxRate: 1.3 })).rejects.toThrow(/must not be supplied/)
+  })
+
+  it("never lets a rate change after confirm move a USD order's stored CAD amounts", async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+    const quote = await createOrder(db, {
+      buyerId: 'buyer1',
+      itemIds: ['item1'],
+      currency: 'USD',
+      fxRate: 1.3,
+      unitPricesOriginal: [28000],
+    })
+    await confirmOrder(db, { orderId: quote.orderId, fxRate: 1.38 })
+
+    const frozen = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(frozen.subtotal).toBe(Math.round(28000 * 1.38))
+
+    // Confirming again is rejected outright (already-confirmed order) — the
+    // only guard that matters here, since there is no other path back into
+    // a confirmed order's money fields.
+    await expect(confirmOrder(db, { orderId: quote.orderId, fxRate: 1.5 })).rejects.toThrow(/quoted/)
+    const stillFrozen = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(stillFrozen.subtotal).toBe(frozen.subtotal)
+  })
+})
+
 describe('tax', () => {
   it('charges 13% HST on a taxable buyer, both at quote and at confirm', async () => {
     await seedSku()
