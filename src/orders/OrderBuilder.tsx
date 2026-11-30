@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
-import type { Buyer, Cents, OrderLine, StockItem } from '../types'
+import type { Buyer, Cents, ForeignCents, OrderLine, PurchaseCurrency, StockItem } from '../types'
 
 function formatCents(cents: Cents) {
   return `$${(cents / 100).toFixed(2)}`
@@ -14,6 +14,8 @@ interface CreateOrderResult {
   tax: Cents
   total: Cents
   lines: OrderLine[]
+  currency: PurchaseCurrency
+  fxRate: number | null
 }
 
 interface ConfirmOrderResult {
@@ -28,6 +30,10 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
   const [items, setItems] = useState<StockItemRow[]>([])
   const [buyerId, setBuyerId] = useState('')
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([])
+  const [currency, setCurrency] = useState<PurchaseCurrency>('CAD')
+  const [quoteFxRate, setQuoteFxRate] = useState('')
+  const [usdPricesByItemId, setUsdPricesByItemId] = useState<Record<string, string>>({})
+  const [confirmFxRate, setConfirmFxRate] = useState('')
   const [quote, setQuote] = useState<CreateOrderResult | null>(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -48,15 +54,30 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
     setSelectedItemIds((ids) => (ids.includes(itemId) ? ids.filter((id) => id !== itemId) : [...ids, itemId]))
   }
 
+  function setUsdPrice(itemId: string, value: string) {
+    setUsdPricesByItemId((prices) => ({ ...prices, [itemId]: value }))
+  }
+
+  const isUsd = currency === 'USD'
+  const usdPricesEntered = selectedItemIds.every((id) => usdPricesByItemId[id]?.trim())
+  const canCreateQuote =
+    !submitting &&
+    buyerId !== '' &&
+    selectedItemIds.length > 0 &&
+    (!isUsd || (quoteFxRate.trim() !== '' && usdPricesEntered))
+
   async function handleCreateQuote() {
     setError('')
     setSubmitting(true)
     try {
-      const createOrder = httpsCallable<{ buyerId: string; itemIds: string[] }, CreateOrderResult>(
-        functions,
-        'createOrder',
-      )
-      const result = await createOrder({ buyerId, itemIds: selectedItemIds })
+      const createOrder = httpsCallable<Record<string, unknown>, CreateOrderResult>(functions, 'createOrder')
+      const payload: Record<string, unknown> = { buyerId, itemIds: selectedItemIds, currency }
+      if (isUsd) {
+        payload.fxRate = Number(quoteFxRate)
+        // USD cents per item, in the exact same order as selectedItemIds.
+        payload.unitPricesOriginal = selectedItemIds.map((id) => Math.round(Number(usdPricesByItemId[id]) * 100))
+      }
+      const result = await createOrder(payload)
       setQuote(result.data)
     } catch (err) {
       setError((err as Error).message)
@@ -69,8 +90,12 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
     setError('')
     setSubmitting(true)
     try {
-      const confirmOrder = httpsCallable<{ orderId: string }, ConfirmOrderResult>(functions, 'confirmOrder')
-      await confirmOrder({ orderId: quote!.orderId })
+      const confirmOrder = httpsCallable<Record<string, unknown>, ConfirmOrderResult>(functions, 'confirmOrder')
+      const payload: Record<string, unknown> = { orderId: quote!.orderId }
+      if (quote!.currency === 'USD') {
+        payload.fxRate = Number(confirmFxRate)
+      }
+      await confirmOrder(payload)
       onDone()
     } catch (err) {
       setError((err as Error).message)
@@ -81,6 +106,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
 
   if (quote) {
     const margin = quote.lines.reduce((sum, line) => sum + (line.unitPrice - line.unitCost) * line.qty, 0)
+    const quoteIsUsd = quote.currency === 'USD'
     return (
       <div className="mx-auto max-w-lg p-4 sm:p-6">
         <h2 className="page-title mb-4">Review quote</h2>
@@ -97,7 +123,12 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
               {quote.lines.map((line) => (
                 <tr key={line.itemId}>
                   <td className="font-mono text-sm">{line.skuCode}</td>
-                  <td>{formatCents(line.unitPrice)}</td>
+                  <td>
+                    {formatCents(line.unitPrice)}
+                    {line.unitPriceOriginal != null && (
+                      <span className="text-muted text-sm"> (${((line.unitPriceOriginal as ForeignCents) / 100).toFixed(2)} USD)</span>
+                    )}
+                  </td>
                   <td>{formatCents(line.unitCost)}</td>
                 </tr>
               ))}
@@ -106,8 +137,14 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
         </div>
 
         <div className="card mb-4 flex flex-col gap-3 p-4">
+          {quoteIsUsd && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted text-sm">Currency:</span>
+              <span className="num-md">USD @ {quote.fxRate}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Subtotal:</span>
+            <span className="text-muted text-sm">Subtotal (CAD):</span>
             <span className="num-md">{formatCents(quote.subtotal)}</span>
           </div>
           <div className="flex items-center justify-between">
@@ -124,10 +161,28 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
           </div>
         </div>
 
+        {quoteIsUsd && (
+          <label className="field mb-4">
+            Confirm rate (today's USD→CAD rate)
+            <input
+              type="number"
+              step="0.0001"
+              value={confirmFxRate}
+              onChange={(e) => setConfirmFxRate(e.target.value)}
+              className="input"
+              placeholder="e.g. 1.38"
+            />
+          </label>
+        )}
+
         {error && <p className="banner-danger mb-4">{error}</p>}
 
         <div className="flex flex-col gap-2 sm:flex-row">
-          <button onClick={handleConfirm} disabled={submitting} className="btn-primary btn-block sm:w-auto">
+          <button
+            onClick={handleConfirm}
+            disabled={submitting || (quoteIsUsd && confirmFxRate.trim() === '')}
+            className="btn-primary btn-block sm:w-auto"
+          >
             Confirm order
           </button>
           <button onClick={onDone} className="btn-secondary btn-block sm:w-auto">
@@ -154,6 +209,32 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
         </select>
       </label>
 
+      <label className="field mb-4">
+        Currency
+        <select
+          value={currency}
+          onChange={(e) => setCurrency(e.target.value as PurchaseCurrency)}
+          className="select"
+        >
+          <option value="CAD">CAD</option>
+          <option value="USD">USD (overseas deal)</option>
+        </select>
+      </label>
+
+      {isUsd && (
+        <label className="field mb-4">
+          USD→CAD rate
+          <input
+            type="number"
+            step="0.0001"
+            value={quoteFxRate}
+            onChange={(e) => setQuoteFxRate(e.target.value)}
+            className="input"
+            placeholder="e.g. 1.38"
+          />
+        </label>
+      )}
+
       <p className="section-title mb-2">In-stock items</p>
       {items.length === 0 ? (
         <p className="text-muted mb-4">No in-stock items.</p>
@@ -166,6 +247,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
                   <th></th>
                   <th>SKU</th>
                   <th>Grade</th>
+                  {isUsd && <th>USD price</th>}
                 </tr>
               </thead>
               <tbody>
@@ -181,6 +263,20 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
                     </td>
                     <td className="font-mono text-sm">{item.skuCode}</td>
                     <td>{item.grade}</td>
+                    {isUsd && (
+                      <td>
+                        {selectedItemIds.includes(item.id) && (
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={usdPricesByItemId[item.id] ?? ''}
+                            onChange={(e) => setUsdPrice(item.id, e.target.value)}
+                            className="input"
+                            placeholder="$ USD"
+                          />
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -192,11 +288,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
       {error && <p className="banner-danger mb-4">{error}</p>}
 
       <div className="flex flex-col gap-2 sm:flex-row">
-        <button
-          onClick={handleCreateQuote}
-          disabled={submitting || !buyerId || selectedItemIds.length === 0}
-          className="btn-primary btn-block sm:w-auto"
-        >
+        <button onClick={handleCreateQuote} disabled={!canCreateQuote} className="btn-primary btn-block sm:w-auto">
           Create quote
         </button>
         <button onClick={onDone} className="btn-secondary btn-block sm:w-auto">
