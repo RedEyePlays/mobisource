@@ -106,7 +106,9 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
         const sku = skuByCode.get(line.skuCode)
         if (!sku) return Promise.reject(new Error(`SKU ${line.skuCode} not found for printing.`))
         return printBulkLabels(
-          { skuCode: sku.skuCode, model: sku.model, grade: sku.grade, partType: sku.partType },
+          (sku.kind ?? 'part') === 'accessory'
+            ? { skuCode: sku.skuCode, skuNumber: sku.skuNumber, brand: sku.brand, displayName: sku.displayName }
+            : { skuCode: sku.skuCode, skuNumber: sku.skuNumber, model: sku.model, grade: sku.grade, partType: sku.partType },
           Number(line.qty),
         )
       }),

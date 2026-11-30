@@ -27,7 +27,7 @@ describe('printClient', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) })
     vi.stubGlobal('fetch', fetchMock)
 
-    await printBulkLabels({ skuCode: 'MS-BATT-IP14P-N-AFT', model: 'IP14P', grade: 'N', partType: 'BATT' }, 25)
+    await printBulkLabels({ skuCode: 'MS-BATT-IP14P-N-AFT', skuNumber: 10001, model: 'IP14P', grade: 'N', partType: 'BATT' }, 25)
 
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body.template).toBe('bulk')
