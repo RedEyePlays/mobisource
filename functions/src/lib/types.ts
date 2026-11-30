@@ -591,6 +591,8 @@ export interface BusinessConfig {
   phone: string
   /** CRA HST registration number. */
   hstNumber: string
+  /** Firebase Storage download URL for the uploaded logo. Optional; a doc written before Settings existed has none. */
+  logoUrl?: string
 }
 
 // ---------------------------------------------------------------------------

@@ -9,7 +9,8 @@ import type { PartOutcome } from './PartRow'
 import Money, { formatMoney } from '../components/Money'
 import { modelLabel, partTypeLabel } from '../lib/labels'
 import { cents } from '../types'
-import type { Donor, Sku, StockItem, TeardownProfile } from '../types'
+import type { Donor, DonorCosts, Sku, StockItem, TeardownProfile } from '../types'
+import { isAtLeast, useAuth } from '../AuthContext'
 
 interface RowState {
   outcome: PartOutcome
@@ -31,10 +32,13 @@ export default function TeardownChecklist({
   onDone: () => void
   onBack: () => void
 }) {
+  const { role } = useAuth()
+  const showCost = isAtLeast(role, 'manager')
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [profile, setProfile] = useState<TeardownProfile | null>(null)
   const [skus, setSkus] = useState<Sku[]>([])
+  const [donorCost, setDonorCost] = useState(cents(0))
   const [rowOrder, setRowOrder] = useState<string[]>([])
   const [rows, setRows] = useState<Record<string, RowState>>({})
   const [showAddPart, setShowAddPart] = useState(false)
@@ -51,11 +55,18 @@ export default function TeardownChecklist({
       setLoadError('')
       try {
         const profileId = `${donor.model}-${mapDonorGradeToProfileGrade(donor.condition)}`
-        const [profileSnap, skusSnap] = await Promise.all([
+        const [profileSnap, skusSnap, donorCostsSnap] = await Promise.all([
           getDoc(doc(db, 'teardownProfiles', profileId)),
           getDocs(collection(db, 'skus')),
+          // donorCosts is manager+ only (docs/SCHEMA.md §22) — a staff
+          // viewer's allocation preview below runs on 0 instead, since the
+          // amounts it drives are hidden from them anyway (showCost) and
+          // the real allocation is computed server-side by performTeardown.
+          showCost ? getDoc(doc(db, 'donorCosts', donor.id)) : Promise.resolve(null),
         ])
         if (cancelled) return
+
+        setDonorCost(donorCostsSnap?.exists() ? (donorCostsSnap.data() as DonorCosts).purchaseCost : cents(0))
 
         if (!profileSnap.exists()) {
           setLoadError(`No teardown profile found for ${profileId}.`)
@@ -87,7 +98,7 @@ export default function TeardownChecklist({
     return () => {
       cancelled = true
     }
-  }, [donor.id, donor.model, donor.condition])
+  }, [donor.id, donor.model, donor.condition, showCost])
 
   const skuByCode = useMemo(() => new Map(skus.map((s) => [s.skuCode, s])), [skus])
 
@@ -137,7 +148,7 @@ export default function TeardownChecklist({
     if (harvestedSkuCodes.length === 0) return { allocations: null, error: '' }
     try {
       const allocations = allocateDonorCost(
-        donor.purchaseCost,
+        donorCost,
         harvestedSkuCodes.map((skuCode) => ({
           skuCode,
           // Every harvestable SKU here is a part (accessories are filtered
@@ -152,7 +163,7 @@ export default function TeardownChecklist({
     } catch (err) {
       return { allocations: null, error: (err as Error).message }
     }
-  }, [harvestedSkuCodes, donor.purchaseCost, skuByCode])
+  }, [harvestedSkuCodes, donorCost, skuByCode])
 
   const allocatedBySkuCode = useMemo(
     () => new Map((preview.allocations ?? []).map((a) => [a.skuCode, a.allocatedCostCents])),
@@ -245,8 +256,8 @@ export default function TeardownChecklist({
       </button>
       <h2 className="page-title text-2xl">{modelLabel(donor.model)}</h2>
       <p className="text-muted mb-4">
-        {donor.imei || `IMEI blank — ${donor.imeiBlankReason}`} · Condition {donor.condition} ·{' '}
-        {formatMoney(donor.purchaseCost)}
+        {donor.imei || `IMEI blank — ${donor.imeiBlankReason}`} · Condition {donor.condition}
+        {showCost && <> · {formatMoney(donorCost)}</>}
       </p>
 
       <div className="flex flex-col gap-3">
@@ -261,7 +272,7 @@ export default function TeardownChecklist({
               label={sku.partType ? partTypeLabel(sku.partType) : skuCode}
               outcome={row.outcome}
               reason={row.reason}
-              allocatedPreview={allocatedBySkuCode.get(skuCode) ?? null}
+              allocatedPreview={showCost ? allocatedBySkuCode.get(skuCode) ?? null : null}
               onOutcomeChange={(outcome) => setOutcome(skuCode, outcome)}
               onReasonChange={(reason) => setReason(skuCode, reason)}
               onRemove={row.isExtra ? () => removePart(skuCode) : undefined}
@@ -312,10 +323,10 @@ export default function TeardownChecklist({
         <p className="text-danger mt-4">{preview.error}</p>
       )}
 
-      {preview.allocations && (
+      {preview.allocations && showCost && (
         <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
           <p className="num-lg flex items-center gap-1">
-            Total allocated: <Money amount={donor.purchaseCost} size="lg" /> across {preview.allocations.length}{' '}
+            Total allocated: <Money amount={donorCost} size="lg" /> across {preview.allocations.length}{' '}
             {preview.allocations.length === 1 ? 'part' : 'parts'}
           </p>
         </div>

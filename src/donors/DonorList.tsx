@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import { collection, doc, getDoc, getDocs } from 'firebase/firestore'
+import { collection, doc, documentId, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
 import PageHeader from '../components/PageHeader'
 import Money from '../components/Money'
@@ -7,7 +7,8 @@ import { DonorStatusBadge } from '../components/StatusBadge'
 import EmptyState from '../components/EmptyState'
 import { gradeLabel, modelLabel, partTypeLabel } from '../lib/labels'
 import { cents } from '../types'
-import type { Donor, Teardown } from '../types'
+import type { Donor, DonorCosts, StockItem, Teardown, TeardownCosts } from '../types'
+import { isAtLeast, useAuth } from '../AuthContext'
 
 /** `MS-{PART}-{MODEL}-{GRADE}-{SOURCE}` → "iPhone 14 Pro · Screen · Grade A" — same phrasing as skuLabel/skuDescription, from the code alone (no Sku doc loaded here). */
 function describeSkuCode(skuCode: string): string {
@@ -17,15 +18,30 @@ function describeSkuCode(skuCode: string): string {
 }
 
 function TeardownParts({ teardownId }: { teardownId: string }) {
+  const { role } = useAuth()
+  const showCost = isAtLeast(role, 'manager')
   const [teardown, setTeardown] = useState<Teardown | null>(null)
+  const [items, setItems] = useState<StockItem[]>([])
+  const [teardownCosts, setTeardownCosts] = useState<TeardownCosts | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let cancelled = false
     async function load() {
       const snap = await getDoc(doc(db, 'teardowns', teardownId))
+      const teardownData = snap.exists() ? (snap.data() as Teardown) : null
+
+      const [itemsSnap, costsSnap] = await Promise.all([
+        teardownData && teardownData.itemsCreated.length > 0
+          ? getDocs(query(collection(db, 'stockItems'), where(documentId(), 'in', teardownData.itemsCreated.slice(0, 30))))
+          : Promise.resolve(null),
+        showCost ? getDoc(doc(db, 'teardownCosts', teardownId)) : Promise.resolve(null),
+      ])
+
       if (!cancelled) {
-        setTeardown(snap.exists() ? (snap.data() as Teardown) : null)
+        setTeardown(teardownData)
+        setItems(itemsSnap ? itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as StockItem) : [])
+        setTeardownCosts(costsSnap?.exists() ? (costsSnap.data() as TeardownCosts) : null)
         setLoading(false)
       }
     }
@@ -33,20 +49,23 @@ function TeardownParts({ teardownId }: { teardownId: string }) {
     return () => {
       cancelled = true
     }
-  }, [teardownId])
+  }, [teardownId, showCost])
 
   if (loading) return <p className="text-muted pl-4 text-sm">Loading parts…</p>
   if (!teardown) return <p className="text-muted pl-4 text-sm">Teardown record not found.</p>
 
+  const allocatedCostBySku = new Map((teardownCosts?.allocations ?? []).map((a) => [a.skuCode, a.allocatedCost]))
+  const harvestedSkuCodes = [...new Set(items.map((i) => i.skuCode))]
+
   return (
     <div className="flex flex-col gap-2 py-2 pl-0 text-sm sm:pl-4">
-      {teardown.allocations.map((a) => (
-        <div key={a.skuCode} className="data-card-row">
+      {harvestedSkuCodes.map((skuCode) => (
+        <div key={skuCode} className="data-card-row">
           <span>
-            {describeSkuCode(a.skuCode)}
-            <span className="text-muted ml-2 font-mono text-xs">{a.skuCode}</span>
+            {describeSkuCode(skuCode)}
+            <span className="text-muted ml-2 font-mono text-xs">{skuCode}</span>
           </span>
-          <Money amount={a.allocatedCost} size="sm" />
+          {showCost && allocatedCostBySku.has(skuCode) && <Money amount={allocatedCostBySku.get(skuCode)!} size="sm" />}
         </div>
       ))}
       {teardown.scrapped.map((s, i) => (
@@ -54,7 +73,7 @@ function TeardownParts({ teardownId }: { teardownId: string }) {
           <span>
             {partTypeLabel(s.partType)} <span className="text-muted">— scrapped ({s.reason})</span>
           </span>
-          <Money amount={cents(0)} size="sm" />
+          {showCost && <Money amount={cents(0)} size="sm" />}
         </div>
       ))}
       {teardown.notHarvested.map((n, i) => (
@@ -68,7 +87,10 @@ function TeardownParts({ teardownId }: { teardownId: string }) {
 }
 
 export default function DonorList({ onIntake }: { onIntake: () => void }) {
+  const { role } = useAuth()
+  const showCost = isAtLeast(role, 'manager')
   const [donors, setDonors] = useState<Donor[]>([])
+  const [costsByDonorId, setCostsByDonorId] = useState<Record<string, DonorCosts>>({})
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -78,9 +100,15 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
 
     async function load() {
       setLoading(true)
-      const snap = await getDocs(collection(db, 'donors'))
+      const [snap, costsSnap] = await Promise.all([
+        getDocs(collection(db, 'donors')),
+        showCost ? getDocs(collection(db, 'donorCosts')) : Promise.resolve(null),
+      ])
       if (!cancelled) {
         setDonors(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Donor))
+        setCostsByDonorId(
+          costsSnap ? Object.fromEntries(costsSnap.docs.map((d) => [d.id, d.data() as DonorCosts])) : {},
+        )
         setLoading(false)
       }
     }
@@ -89,7 +117,7 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
     return () => {
       cancelled = true
     }
-  }, [refreshKey])
+  }, [refreshKey, showCost])
 
   return (
     <div className="p-4 sm:p-6">
@@ -141,10 +169,12 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
                     <span className="text-muted">Condition</span>
                     <span>{donor.condition}</span>
                   </div>
-                  <div className="data-card-row">
-                    <span className="text-muted">Purchase cost</span>
-                    <Money amount={donor.purchaseCost} size="sm" />
-                  </div>
+                  {showCost && (
+                    <div className="data-card-row">
+                      <span className="text-muted">Purchase cost</span>
+                      <Money amount={costsByDonorId[donor.id]?.purchaseCost ?? cents(0)} size="sm" />
+                    </div>
+                  )}
                 </div>
                 {donor.status === 'tornDown' && (
                   <button
@@ -168,7 +198,7 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
                   <th>IMEI</th>
                   <th>Condition</th>
                   <th>Status</th>
-                  <th>Purchase cost</th>
+                  {showCost && <th>Purchase cost</th>}
                   <th></th>
                 </tr>
               </thead>
@@ -182,9 +212,11 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
                       <td>
                         <DonorStatusBadge status={donor.status} />
                       </td>
-                      <td>
-                        <Money amount={donor.purchaseCost} size="md" />
-                      </td>
+                      {showCost && (
+                        <td>
+                          <Money amount={costsByDonorId[donor.id]?.purchaseCost ?? cents(0)} size="md" />
+                        </td>
+                      )}
                       <td>
                         {donor.status === 'tornDown' && (
                           <button
@@ -198,7 +230,7 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
                     </tr>
                     {expandedId === donor.id && (
                       <tr>
-                        <td colSpan={6}>
+                        <td colSpan={showCost ? 6 : 5}>
                           <TeardownParts teardownId={donor.teardownId} />
                         </td>
                       </tr>

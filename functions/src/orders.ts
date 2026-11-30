@@ -20,7 +20,17 @@ export const createOrder = onCall<CreateOrderInput>(async (request) => {
     // client's payload — createOrder.ts uses it to enforce the staff
     // discount limit / below-cost rule server-side (docs/SCHEMA.md §22).
     const input = { ...(request.data ?? {}), appliedBy: request.auth!.uid, callerRole } as CreateOrderInput
-    return await createOrderCore(getFirestore(), input)
+    const result = await createOrderCore(getFirestore(), input)
+    // docs/SCHEMA.md §22 — createOrder.ts's own return still carries each
+    // line's unitCost (every pre-existing direct test call relies on
+    // seeing it), but that response goes straight back over the wire to
+    // whoever called this callable. A staff caller must never receive it
+    // here either, not just off the public salesOrders doc — strip it for
+    // anyone below manager.
+    if (callerRole === 'staff') {
+      return { ...result, lines: result.lines.map(({ unitCost, ...line }) => line) }
+    }
+    return result
   } catch (err) {
     throw new HttpsError('failed-precondition', (err as Error).message)
   }

@@ -10,7 +10,8 @@ import type { DataListColumn } from '../components/DataList'
 import Money from '../components/Money'
 import { StockItemStatusBadge } from '../components/StatusBadge'
 import { modelLabel, partTypeLabel } from '../lib/labels'
-import type { BulkStock, Cents, Grade, Sku, StockItem, StockItemStatus } from '../types'
+import type { BulkStock, BulkStockCosts, Cents, Grade, Sku, StockItem, StockItemCosts, StockItemStatus } from '../types'
+import { isAtLeast, useAuth } from '../AuthContext'
 
 const STATUSES: readonly StockItemStatus[] = ['inStock', 'reserved', 'sold', 'scrapped', 'returned']
 const GRADES: readonly Grade[] = ['A', 'B', 'C', 'N']
@@ -24,9 +25,13 @@ function daysInStock(createdAt: Timestamp | undefined) {
 }
 
 export default function StockList() {
+  const { role } = useAuth()
+  const showCost = isAtLeast(role, 'manager')
   const [items, setItems] = useState<StockItemRow[]>([])
   const [skusByCode, setSkusByCode] = useState<Record<string, Sku>>({})
   const [bulkStock, setBulkStock] = useState<BulkStock[]>([])
+  const [allocatedCostByItemId, setAllocatedCostByItemId] = useState<Record<string, Cents>>({})
+  const [avgLandedCostBySku, setAvgLandedCostBySku] = useState<Record<string, Cents>>({})
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -44,10 +49,12 @@ export default function StockList() {
 
     async function load() {
       setLoading(true)
-      const [itemsSnap, skusSnap, bulkSnap] = await Promise.all([
+      const [itemsSnap, skusSnap, bulkSnap, itemCostsSnap, bulkCostsSnap] = await Promise.all([
         getDocs(collection(db, 'stockItems')),
         getDocs(collection(db, 'skus')),
         getDocs(collection(db, 'bulkStock')),
+        showCost ? getDocs(collection(db, 'stockItemCosts')) : Promise.resolve(null),
+        showCost ? getDocs(collection(db, 'bulkStockCosts')) : Promise.resolve(null),
       ])
       if (cancelled) return
 
@@ -59,6 +66,12 @@ export default function StockList() {
       setItems(itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as StockItemRow))
       setSkusByCode(skuMap)
       setBulkStock(bulkSnap.docs.map((d) => d.data() as BulkStock))
+      setAllocatedCostByItemId(
+        Object.fromEntries((itemCostsSnap?.docs ?? []).map((d) => [d.id, (d.data() as StockItemCosts).allocatedCost])),
+      )
+      setAvgLandedCostBySku(
+        Object.fromEntries((bulkCostsSnap?.docs ?? []).map((d) => [d.id, (d.data() as BulkStockCosts).avgLandedCost])),
+      )
       setLoading(false)
     }
 
@@ -66,7 +79,7 @@ export default function StockList() {
     return () => {
       cancelled = true
     }
-  }, [refreshKey])
+  }, [refreshKey, showCost])
 
   // Accessory SKUs (docs/SCHEMA.md §21) have no partType/model at all —
   // stockItems never holds one (accessories are always bulk-tracked), but
@@ -95,8 +108,8 @@ export default function StockList() {
   // filters above — it's a standing total, not a filtered view.
   const stockItemsValue = items
     .filter((item) => item.status === 'inStock')
-    .reduce((sum, item) => sum + item.allocatedCost, 0)
-  const bulkStockValue = bulkStock.reduce((sum, b) => sum + b.qtyOnHand * b.avgLandedCost, 0)
+    .reduce((sum, item) => sum + (allocatedCostByItemId[item.itemId] ?? 0), 0)
+  const bulkStockValue = bulkStock.reduce((sum, b) => sum + b.qtyOnHand * (avgLandedCostBySku[b.skuCode] ?? 0), 0)
   const valueOnHand = stockItemsValue + bulkStockValue
 
   async function handlePrint(item: StockItemRow) {
@@ -126,7 +139,15 @@ export default function StockList() {
     { key: 'skuCode', header: 'SKU code', cardSubtitle: true, cell: (item) => <span className="font-mono">{item.skuCode}</span> },
     { key: 'grade', header: 'Grade', cell: (item) => item.grade },
     { key: 'status', header: 'Status', cell: (item) => <StockItemStatusBadge status={item.status} /> },
-    { key: 'cost', header: 'Allocated cost', cell: (item) => <Money amount={item.allocatedCost} size="sm" /> },
+    ...(showCost
+      ? [
+          {
+            key: 'cost',
+            header: 'Allocated cost',
+            cell: (item) => <Money amount={allocatedCostByItemId[item.itemId] ?? (0 as Cents)} size="sm" />,
+          } as DataListColumn<StockItemRow>,
+        ]
+      : []),
     { key: 'days', header: 'Days in stock', cell: (item) => daysInStock(item.createdAt) },
   ]
 
@@ -141,10 +162,12 @@ export default function StockList() {
         }
       />
 
-      <div className="card mb-4 inline-block px-4 py-3">
-        <p className="eyebrow">Value on hand</p>
-        <Money amount={valueOnHand as Cents} size="hero" />
-      </div>
+      {showCost && (
+        <div className="card mb-4 inline-block px-4 py-3">
+          <p className="eyebrow">Value on hand</p>
+          <Money amount={valueOnHand as Cents} size="hero" />
+        </div>
+      )}
 
       <Toolbar>
         <select value={skuFilter} onChange={(e) => setSkuFilter(e.target.value)} className="select w-auto">
