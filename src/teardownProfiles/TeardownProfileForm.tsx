@@ -3,6 +3,8 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { collection, getDocs, orderBy, query } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
+import PageHeader from '../components/PageHeader'
+import { modelLabel } from '../lib/labels'
 import type { TeardownProfile, TeardownProfileGrade } from '../types'
 
 const GRADES: readonly TeardownProfileGrade[] = ['AB', 'CD']
@@ -104,7 +106,10 @@ export default function TeardownProfileForm({
 
   return (
     <div className="p-4 sm:p-6 md:mx-auto md:max-w-2xl">
-      <h2 className="page-title mb-4">{isEdit ? `Edit ${profile!.profileId}` : 'New teardown profile'}</h2>
+      <PageHeader
+        title={isEdit ? `Edit ${modelLabel(profile!.model)} (${profile!.donorGrade})` : 'New teardown profile'}
+        subtitle={isEdit ? profile!.profileId : undefined}
+      />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         {!isEdit && existingProfiles.length > 0 && (
           <label className="field">
@@ -113,14 +118,14 @@ export default function TeardownProfileForm({
               <option value="">— start from scratch —</option>
               {existingProfiles.map((p) => (
                 <option key={p.profileId} value={p.profileId}>
-                  {p.profileId} ({p.expectedParts.length} parts)
+                  {modelLabel(p.model)} ({p.donorGrade}) — {p.expectedParts.length} parts
                 </option>
               ))}
             </select>
           </label>
         )}
 
-        <div className="flex flex-col gap-3 sm:grid sm:grid-cols-2">
+        <div className="card flex flex-col gap-3 p-4 sm:grid sm:grid-cols-2">
           <label className="field">
             Model
             <input
@@ -148,13 +153,13 @@ export default function TeardownProfileForm({
               ))}
             </select>
           </label>
-        </div>
 
-        {isEdit && (
-          <p className="text-muted text-sm">
-            Model and donor grade are locked — create a new profile to change them.
-          </p>
-        )}
+          {isEdit && (
+            <p className="text-muted text-sm sm:col-span-2">
+              Model and donor grade are locked — create a new profile to change them.
+            </p>
+          )}
+        </div>
 
         <div className="flex flex-col gap-3">
           <p className="section-title">Expected parts</p>

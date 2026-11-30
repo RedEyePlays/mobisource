@@ -3,13 +3,17 @@ import { collection, doc, getCountFromServer, getDoc, getDocs, orderBy, query, w
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
 import { printBulkLabels } from '../printing/printClient'
-import type { AccessoryCategory, Cents, Sku, SkuKind } from '../types'
+import PageHeader from '../components/PageHeader'
+import Toolbar from '../components/Toolbar'
+import Money from '../components/Money'
+import DataList from '../components/DataList'
+import type { DataListColumn } from '../components/DataList'
+import { ActiveBadge } from '../components/StatusBadge'
+import OverflowMenu from '../components/OverflowMenu'
+import { accessoryCategoryLabel, skuKindLabel, skuLabel } from '../lib/labels'
+import type { AccessoryCategory, Sku, SkuKind } from '../types'
 
 const PAGE_SIZE = 50
-
-function formatCents(cents: Cents) {
-  return `$${(cents / 100).toFixed(2)}`
-}
 
 function matchesSearch(sku: Sku, q: string): boolean {
   if (!q) return true
@@ -149,31 +153,101 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
     }
   }
 
+  const columns: DataListColumn<Sku>[] = [
+    {
+      key: 'name',
+      header: 'SKU',
+      cell: (sku) => skuLabel(sku),
+      cardTitle: true,
+    },
+    {
+      key: 'code',
+      header: 'Code',
+      cell: (sku) => (
+        <span className="font-mono text-xs">
+          #{sku.skuNumber ?? '—'} · {sku.skuCode}
+        </span>
+      ),
+      cardSubtitle: true,
+    },
+    { key: 'kind', header: 'Kind', cell: (sku) => skuKindLabel(sku.kind ?? 'part') },
+    {
+      key: 'category',
+      header: 'Category',
+      cell: (sku) => ((sku.kind ?? 'part') === 'accessory' && sku.category ? accessoryCategoryLabel(sku.category) : '—'),
+    },
+    { key: 'tracking', header: 'Tracking', cell: (sku) => sku.trackingMode },
+    {
+      key: 'stock',
+      header: 'Stock on hand',
+      cell: (sku) => stockBySkuCode[sku.skuCode] ?? '…',
+      className: 'num-md',
+    },
+    {
+      key: 'retail',
+      header: 'Retail',
+      cell: (sku) => <Money amount={sku.listPriceRetail} size="sm" />,
+      className: 'num-md',
+    },
+    { key: 'active', header: 'Active', cell: (sku) => <ActiveBadge active={sku.active} /> },
+    {
+      key: 'print',
+      header: 'Print',
+      cell: (sku) =>
+        sku.trackingMode === 'bulk' ? (
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={printCopies[sku.skuCode] ?? '1'}
+              onChange={(e) => setPrintCopies((c) => ({ ...c, [sku.skuCode]: e.target.value }))}
+              className="input w-16 min-h-9 px-2 py-1 text-sm"
+              aria-label={`Copies for ${sku.skuCode}`}
+            />
+            <button
+              onClick={() => handlePrint(sku)}
+              disabled={printingCode === sku.skuCode}
+              className="btn-secondary btn-sm"
+            >
+              {printingCode === sku.skuCode ? 'Printing…' : 'Print labels'}
+            </button>
+            {printStatus[sku.skuCode] === 'ok' && (
+              <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>
+            )}
+            {printStatus[sku.skuCode] === 'error' && <span className="text-danger text-xs">Failed</span>}
+          </div>
+        ) : (
+          <span className="text-muted">—</span>
+        ),
+    },
+  ]
+
   return (
     <div className="p-4 sm:p-6">
-      <div className="page-header">
-        <h2 className="page-title">SKU catalog</h2>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
-            Refresh
-          </button>
-          <button onClick={onCreate} className="btn-primary btn-sm">
-            New SKU
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="SKU catalog"
+        action={
+          <>
+            <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
+              Refresh
+            </button>
+            <button onClick={onCreate} className="btn-primary btn-sm">
+              New SKU
+            </button>
+          </>
+        }
+      />
 
-      <div className="mb-3 flex flex-wrap gap-2">
-        <input
-          value={query_}
-          onChange={(e) => resetToFirstPage(setQuery)(e.target.value)}
-          placeholder="Search number, code, name, brand, model, barcode…"
-          className="input min-h-9 flex-1 py-1 text-sm"
-        />
+      <Toolbar
+        search={query_}
+        onSearchChange={resetToFirstPage(setQuery)}
+        searchPlaceholder="Search number, code, name, brand, model, barcode…"
+      >
         <select
           value={kindFilter}
           onChange={(e) => resetToFirstPage(setKindFilter)(e.target.value as SkuKind | 'all')}
-          className="select min-h-9 py-1 text-sm"
+          className="select min-h-9 w-auto py-1 text-sm"
         >
           <option value="all">All kinds</option>
           <option value="part">Part</option>
@@ -183,12 +257,12 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
           <select
             value={categoryFilter}
             onChange={(e) => resetToFirstPage(setCategoryFilter)(e.target.value as AccessoryCategory | 'all')}
-            className="select min-h-9 py-1 text-sm"
+            className="select min-h-9 w-auto py-1 text-sm"
           >
             <option value="all">All categories</option>
             {(['CABL', 'ADPT', 'CASE', 'PROT', 'BATT', 'OTHR'] as const).map((c) => (
               <option key={c} value={c}>
-                {c}
+                {accessoryCategoryLabel(c)}
               </option>
             ))}
           </select>
@@ -196,114 +270,54 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
         <select
           value={activeFilter}
           onChange={(e) => resetToFirstPage(setActiveFilter)(e.target.value as 'all' | 'active' | 'inactive')}
-          className="select min-h-9 py-1 text-sm"
+          className="select min-h-9 w-auto py-1 text-sm"
         >
           <option value="active">Active only</option>
           <option value="inactive">Inactive only</option>
           <option value="all">All</option>
         </select>
-      </div>
+      </Toolbar>
 
       {error && <p className="banner-danger mb-2">{error}</p>}
 
-      {loading ? (
-        <div className="loading-state">
-          <span className="spinner" />
-          Loading…
-        </div>
-      ) : filtered.length === 0 ? (
-        <p className="empty-state">No SKUs match.</p>
-      ) : (
-        <>
-          <div className="table-wrap">
-            <table className="table-base">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>SKU</th>
-                  <th>Kind</th>
-                  <th>Name</th>
-                  <th>Tracking</th>
-                  <th>Stock on hand</th>
-                  <th>Retail</th>
-                  <th>Active</th>
-                  <th></th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageSkus.map((sku) => (
-                  <tr key={sku.skuCode}>
-                    <td className="num-md">{sku.skuNumber ?? '—'}</td>
-                    <td className="font-mono text-sm">{sku.skuCode}</td>
-                    <td>{sku.kind ?? 'part'}</td>
-                    <td>{(sku.kind ?? 'part') === 'accessory' ? sku.displayName : `${sku.partType} ${sku.model}`}</td>
-                    <td>{sku.trackingMode}</td>
-                    <td className="num-md">{stockBySkuCode[sku.skuCode] ?? '…'}</td>
-                    <td className="num-md">{formatCents(sku.listPriceRetail)}</td>
-                    <td>{sku.active ? 'yes' : 'no'}</td>
-                    <td>
-                      <div className="flex gap-2">
-                        <button onClick={() => onEdit(sku)} className="btn-secondary btn-sm">
-                          Edit
-                        </button>
-                        {sku.active && (
-                          <button onClick={() => handleDeactivate(sku.skuCode)} className="btn-secondary btn-sm">
-                            Deactivate
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                    <td>
-                      {sku.trackingMode === 'bulk' && (
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={printCopies[sku.skuCode] ?? '1'}
-                            onChange={(e) => setPrintCopies((c) => ({ ...c, [sku.skuCode]: e.target.value }))}
-                            className="input w-16 min-h-9 px-2 py-1 text-sm"
-                            aria-label={`Copies for ${sku.skuCode}`}
-                          />
-                          <button
-                            onClick={() => handlePrint(sku)}
-                            disabled={printingCode === sku.skuCode}
-                            className="btn-secondary btn-sm"
-                          >
-                            {printingCode === sku.skuCode ? 'Printing…' : 'Print labels'}
-                          </button>
-                          {printStatus[sku.skuCode] === 'ok' && (
-                            <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>
-                          )}
-                          {printStatus[sku.skuCode] === 'error' && <span className="text-danger text-xs">Failed</span>}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <DataList
+        items={pageSkus}
+        getRowKey={(sku) => sku.skuCode}
+        columns={columns}
+        loading={loading}
+        emptyMessage="No SKUs match."
+        actions={(sku) => (
+          <div className="flex items-center justify-end gap-1">
+            <button onClick={() => onEdit(sku)} className="btn-secondary btn-sm">
+              Edit
+            </button>
+            <OverflowMenu
+              items={
+                sku.active
+                  ? [{ label: 'Deactivate', onSelect: () => handleDeactivate(sku.skuCode), danger: true }]
+                  : []
+              }
+            />
           </div>
+        )}
+      />
 
-          {pageCount > 1 && (
-            <div className="mt-3 flex items-center justify-between">
-              <button onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0} className="btn-secondary btn-sm">
-                Previous
-              </button>
-              <span className="text-muted text-sm">
-                Page {page + 1} of {pageCount} ({filtered.length} SKUs)
-              </span>
-              <button
-                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
-                disabled={page >= pageCount - 1}
-                className="btn-secondary btn-sm"
-              >
-                Next
-              </button>
-            </div>
-          )}
-        </>
+      {!loading && filtered.length > 0 && pageCount > 1 && (
+        <div className="mt-3 flex items-center justify-between">
+          <button onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0} className="btn-secondary btn-sm">
+            Previous
+          </button>
+          <span className="text-muted text-sm">
+            Page {page + 1} of {pageCount} ({filtered.length} SKUs)
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+            disabled={page >= pageCount - 1}
+            className="btn-secondary btn-sm"
+          >
+            Next
+          </button>
+        </div>
       )}
     </div>
   )
