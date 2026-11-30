@@ -115,6 +115,18 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // salesOrders/{orderId}/costs/{costId} (docs/SCHEMA.md §20). A
+    // recursive-wildcard match rather than a nested one under salesOrders:
+    // the reports layer reads costs across every order at once via
+    // collectionGroup('costs'), and Firestore only matches a
+    // cross-collection query against a rule written this way — a fixed
+    // salesOrders/{orderId}/costs/{costId} match wouldn't cover it, even
+    // though it would cover a single subcollection doc get.
+    match /{path=**}/costs/{costId} {
+      allow read: if isStaff();
+      allow write: if false;
+    }
+
     // Deny-all default for anything not explicitly listed above.
     match /{document=**} {
       allow read, write: if false;

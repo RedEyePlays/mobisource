@@ -7,6 +7,8 @@ import { confirmOrder as confirmOrderCore } from './lib/confirmOrder.js'
 import type { ConfirmOrderInput } from './lib/confirmOrder.js'
 import { cancelOrder as cancelOrderCore } from './lib/cancelOrder.js'
 import type { CancelOrderInput } from './lib/cancelOrder.js'
+import { addOrderCost as addOrderCostCore } from './lib/addOrderCost.js'
+import type { AddOrderCostInput } from './lib/addOrderCost.js'
 
 function requireStaff(request: CallableRequest<unknown>): void {
   const token = request.auth?.token as Record<string, unknown> | undefined
@@ -40,6 +42,15 @@ export const cancelOrder = onCall<CancelOrderInput>(async (request) => {
     // the caller, so a client can't impersonate the auto-expiry sweep's note.
     const { orderId } = (request.data ?? {}) as CancelOrderInput
     return await cancelOrderCore(getFirestore(), { orderId })
+  } catch (err) {
+    throw new HttpsError('failed-precondition', (err as Error).message)
+  }
+})
+
+export const addOrderCost = onCall<AddOrderCostInput>(async (request) => {
+  requireStaff(request)
+  try {
+    return await addOrderCostCore(getFirestore(), (request.data ?? {}) as AddOrderCostInput)
   } catch (err) {
     throw new HttpsError('failed-precondition', (err as Error).message)
   }
