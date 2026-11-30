@@ -179,6 +179,101 @@
   .action-bar {
     @apply fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white/95 p-4 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-950/95;
   }
+
+  .num-sm {
+    @apply text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100;
+  }
+
+  /* Status badges — one small pill per status value (StatusBadge.tsx),
+     a fixed palette so "in stock" is always green everywhere it appears
+     rather than each screen picking its own colour. --------------------- */
+  .badge {
+    @apply inline-flex min-h-6 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap;
+  }
+  .badge-green {
+    @apply bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300;
+  }
+  .badge-amber {
+    @apply bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300;
+  }
+  .badge-red {
+    @apply bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300;
+  }
+  .badge-blue {
+    @apply bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300;
+  }
+  .badge-indigo {
+    @apply bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300;
+  }
+  .badge-slate {
+    @apply bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300;
+  }
+
+  /* App shell: wordmark, desktop sidebar, phone bottom tab bar ------------- */
+  .wordmark {
+    @apply flex items-center gap-2 text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-50;
+  }
+  .wordmark-mark {
+    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white dark:bg-indigo-500;
+  }
+
+  .sidebar-group-title {
+    @apply px-3 pt-4 pb-1 text-xs font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500;
+  }
+  .sidebar-link-on {
+    @apply flex min-h-10 items-center gap-2.5 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 transition-colors dark:bg-indigo-500/15 dark:text-indigo-300;
+  }
+  .sidebar-link-off {
+    @apply flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 dark:text-slate-300 dark:hover:bg-slate-800;
+  }
+
+  .bottom-nav {
+    @apply fixed inset-x-0 bottom-0 z-20 flex border-t border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-950/95;
+  }
+  .bottom-nav-link-on {
+    @apply flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400;
+  }
+  .bottom-nav-link-off {
+    @apply flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium text-slate-500 transition-colors dark:text-slate-400;
+  }
+
+  /* Overlay / dialog sheet (ConfirmDialog, the phone "More" sheet) --------- */
+  .overlay-backdrop {
+    @apply fixed inset-0 z-30 bg-slate-950/40 backdrop-blur-[1px];
+  }
+  .sheet-panel {
+    @apply fixed inset-x-0 bottom-0 z-40 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t border-slate-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl dark:border-slate-800 dark:bg-slate-900;
+  }
+  .dialog-panel {
+    @apply fixed top-1/2 left-1/2 z-40 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900;
+  }
+
+  /* Toolbar (search + filters atop a list) --------------------------------- */
+  .toolbar {
+    @apply mb-4 flex flex-wrap items-center gap-2;
+  }
+
+  /* Row overflow menu ("⋯") ------------------------------------------------- */
+  .overflow-menu-trigger {
+    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 dark:text-slate-400 dark:hover:bg-slate-800;
+  }
+  .overflow-menu-panel {
+    @apply absolute right-0 z-20 mt-1 min-w-40 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-800 dark:bg-slate-900;
+  }
+  .overflow-menu-item {
+    @apply flex w-full min-h-10 items-center gap-2 px-3 py-2 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800;
+  }
+  .overflow-menu-item-danger {
+    @apply flex w-full min-h-10 items-center gap-2 px-3 py-2 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:pointer-events-none disabled:opacity-40 dark:text-red-400 dark:hover:bg-red-950;
+  }
+
+  /* DataList: cards-on-phone, table-on-desktop ----------------------------- */
+  .data-card {
+    @apply flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm shadow-slate-900/5 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none;
+  }
+  .data-card-row {
+    @apply flex items-baseline justify-between gap-3 text-sm;
+  }
 }
 
 /* ---------------------------------------------------------------------------
