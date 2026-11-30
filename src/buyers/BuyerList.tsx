@@ -6,8 +6,11 @@ import DataList from '../components/DataList'
 import type { DataListColumn } from '../components/DataList'
 import { BuyerTaxStatusBadge } from '../components/StatusBadge'
 import type { Buyer } from '../types'
+import { isAtLeast, useAuth } from '../AuthContext'
 
 export default function BuyerList({ onCreate, onEdit }: { onCreate: () => void; onEdit: (buyer: Buyer) => void }) {
+  const { role } = useAuth()
+  const canEdit = isAtLeast(role, 'manager')
   const [buyers, setBuyers] = useState<Buyer[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -48,9 +51,11 @@ export default function BuyerList({ onCreate, onEdit }: { onCreate: () => void; 
             <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
               Refresh
             </button>
-            <button onClick={onCreate} className="btn-primary btn-sm">
-              New buyer
-            </button>
+            {canEdit && (
+              <button onClick={onCreate} className="btn-primary btn-sm">
+                New buyer
+              </button>
+            )}
           </>
         }
       />
@@ -61,11 +66,15 @@ export default function BuyerList({ onCreate, onEdit }: { onCreate: () => void; 
         columns={columns}
         loading={loading}
         emptyMessage="No buyers yet."
-        actions={(b) => (
-          <button onClick={() => onEdit(b)} className="btn-secondary btn-sm">
-            Edit
-          </button>
-        )}
+        actions={
+          canEdit
+            ? (b) => (
+                <button onClick={() => onEdit(b)} className="btn-secondary btn-sm">
+                  Edit
+                </button>
+              )
+            : undefined
+        }
       />
     </div>
   )

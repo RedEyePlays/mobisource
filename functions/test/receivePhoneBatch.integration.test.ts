@@ -72,8 +72,9 @@ describe('receivePhoneBatch', () => {
 
     const batchDoc = (await db.collection('phoneBatches').doc(result.batchId).get()).data()!
     expect(batchDoc.phoneCount).toBe(3)
-    expect(batchDoc.totalCAD).toBe(100000)
-    expect(batchDoc.totalPaid).toBe(100000)
+    const batchCosts = (await db.collection('phoneBatchCosts').doc(result.batchId).get()).data()!
+    expect(batchCosts.totalCAD).toBe(100000)
+    expect(batchCosts.totalPaid).toBe(100000)
     expect(batchDoc.supplierId).toBe(supplierId)
     expect(batchDoc.supplierName).toBe('Ali Wholesale')
     expect(batchDoc.donorIds).toEqual(result.donorIds)
@@ -82,7 +83,8 @@ describe('receivePhoneBatch', () => {
       const donor = (await db.collection('donors').doc(donorId).get()).data()!
       expect(donor.supplierId).toBe(supplierId)
       expect(donor.batchId).toBe(result.batchId)
-      expect(donor.purchaseCost).toBe(result.phoneCostsCAD[i])
+      const donorCosts = (await db.collection('donorCosts').doc(donorId).get()).data()!
+      expect(donorCosts.purchaseCost).toBe(result.phoneCostsCAD[i])
       expect(donor.status).toBe('intact')
 
       const movements = await db.collection('stockMovements').where('itemId', '==', donorId).get()
@@ -128,10 +130,10 @@ describe('receivePhoneBatch', () => {
     )
     expect(result.phoneCostsCAD.reduce((a, b) => a + b, 0)).toBe(138000)
 
-    const batchDoc = (await db.collection('phoneBatches').doc(result.batchId).get()).data()!
-    expect(batchDoc.totalCAD).toBe(138000)
-    expect(batchDoc.totalPaid).toBe(100000)
-    expect(batchDoc.fxRate).toBe(1.38)
+    const batchCosts = (await db.collection('phoneBatchCosts').doc(result.batchId).get()).data()!
+    expect(batchCosts.totalCAD).toBe(138000)
+    expect(batchCosts.totalPaid).toBe(100000)
+    expect(batchCosts.fxRate).toBe(1.38)
   })
 
   it('rejects duplicate IMEIs within the same batch, naming both phone numbers', async () => {

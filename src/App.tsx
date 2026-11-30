@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AuthProvider, useAuth } from './AuthContext'
+import { AuthProvider, isAtLeast, useAuth } from './AuthContext'
+import type { Role } from './AuthContext'
 import SignIn from './SignIn'
 import Home from './home/Home'
 import DonorList from './donors/DonorList'
@@ -27,7 +28,8 @@ import SupplierList from './suppliers/SupplierList'
 import SupplierForm from './suppliers/SupplierForm'
 import PhoneBatchList from './phoneBatches/PhoneBatchList'
 import ReceivePhoneBatchForm from './phoneBatches/ReceivePhoneBatchForm'
-import { IconBox, IconCart, IconChevronLeft, IconClose, IconDollar, IconHome, IconMore, IconPhone, IconTag, IconUsers } from './components/icons'
+import SettingsScreen from './settings/SettingsScreen'
+import { IconBox, IconCart, IconChevronLeft, IconClose, IconDollar, IconHome, IconMore, IconPhone, IconSettings, IconTag, IconUsers } from './components/icons'
 import type { Buyer, SalesOrder, Sku, Supplier, TeardownProfile } from './types'
 
 type Section =
@@ -47,6 +49,7 @@ type Section =
   | 'expenses'
   | 'dailyClose'
   | 'reports'
+  | 'settings'
 type View = 'list' | 'form' | 'return'
 
 interface NavItem {
@@ -59,6 +62,23 @@ interface NavGroup {
   label: string
   icon: () => ReactNode
   sections: NavItem[]
+}
+
+// docs/SCHEMA.md §22 — the minimum role a *nav entry* requires. Omitted
+// means staff+ (visible to everyone signed in): true for every section
+// that mixes staff-level and manager-level functionality internally
+// (e.g. buyers/suppliers are staff-viewable but manager-editable, orders
+// is staff-viewable/reprintable but manager-buildable/returnable) — those
+// gate their own create/edit/return actions component-side instead of
+// hiding the whole nav entry. A section listed here is entirely manager+
+// (or owner+) with nothing for staff to do in it at all, so hiding the
+// nav entry itself is correct, not just a redundant extra gate.
+const SECTION_MIN_ROLE: Partial<Record<Section, Role>> = {
+  teardownProfiles: 'manager', // catalog/config content adjacent to "SKUs: create and edit"
+  phoneBatches: 'manager',
+  receiving: 'manager',
+  expenses: 'manager',
+  reports: 'manager',
 }
 
 // docs/UI brief — the 15 sections grouped so the sidebar/bottom-nav reads
@@ -121,6 +141,17 @@ const NAV_GROUPS: NavGroup[] = [
       { key: 'reports', label: 'Reports' },
     ],
   },
+  {
+    key: 'settings',
+    label: 'Settings',
+    icon: IconSettings,
+    // docs/SCHEMA.md §22 — the nav entry itself is staff+ (not owner-only):
+    // "this device's printer" must be reachable by every role.
+    // SettingsScreen shows only that device tab to a non-owner and the
+    // business/tax/users tabs only to an owner — it, not this nav entry,
+    // is where that further restriction happens.
+    sections: [{ key: 'settings', label: 'Settings' }],
+  },
 ]
 
 // The bottom tab bar's four fixed tabs (phone) — Home plus the first
@@ -142,13 +173,26 @@ function Wordmark() {
 }
 
 function AppShell() {
-  const { loading, user, isStaff } = useAuth()
+  const { loading, user, role } = useAuth()
   const [section, setSection] = useState<Section>('home')
   const [view, setView] = useState<View>('list')
   const [editingRecord, setEditingRecord] = useState<Sku | Buyer | TeardownProfile | Supplier | null>(null)
   const [returningOrder, setReturningOrder] = useState<SalesOrder | null>(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+
+  // A role change (Settings → Users, or a demotion/disable landing live via
+  // AuthContext's userRoleVersions watch) can make the section currently
+  // open inaccessible out from under the user — bounce back to Home rather
+  // than leave a now-hidden nav entry's screen rendered.
+  useEffect(() => {
+    const minRole = SECTION_MIN_ROLE[section]
+    if (minRole && !isAtLeast(role, minRole)) {
+      setSection('home')
+      setView('list')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role])
 
   if (loading) {
     return null
@@ -158,7 +202,7 @@ function AppShell() {
     return <SignIn />
   }
 
-  if (!isStaff) {
+  if (role == null) {
     return (
       <div className="surface-page flex items-center justify-center p-6 text-center">
         <p className="text-muted text-base">Signed in, but this account isn't authorized for MobiSource.</p>
@@ -174,7 +218,13 @@ function AppShell() {
     setMoreOpen(false)
   }
 
-  const activeGroupKey = NAV_GROUPS.find((g) => g.sections.some((s) => s.key === section))?.key
+  const visibleGroups = NAV_GROUPS.map((group) => ({
+    ...group,
+    sections: group.sections.filter((item) => isAtLeast(role, SECTION_MIN_ROLE[item.key] ?? 'staff')),
+  })).filter((group) => group.sections.length > 0)
+  const visibleBottomTabs = BOTTOM_TABS.filter((tab) => isAtLeast(role, SECTION_MIN_ROLE[tab.key] ?? 'staff'))
+
+  const activeGroupKey = visibleGroups.find((g) => g.sections.some((s) => s.key === section))?.key
 
   return (
     <div className="surface-page flex">
@@ -214,7 +264,7 @@ function AppShell() {
           </button>
 
           {sidebarCollapsed
-            ? NAV_GROUPS.map((group) => (
+            ? visibleGroups.map((group) => (
                 <button
                   key={group.key}
                   onClick={() => goToSection(group.sections[0].key)}
@@ -226,7 +276,7 @@ function AppShell() {
                   <group.icon />
                 </button>
               ))
-            : NAV_GROUPS.map((group) => (
+            : visibleGroups.map((group) => (
                 <div key={group.key}>
                   <p className="sidebar-group-title">{group.label}</p>
                   {group.sections.map((item) => (
@@ -364,11 +414,13 @@ function AppShell() {
         {section === 'dailyClose' && <DailyCloseTabs />}
 
         {section === 'reports' && <Reports />}
+
+        {section === 'settings' && <SettingsScreen />}
       </div>
 
       {/* Phone bottom tab bar */}
       <nav className="bottom-nav sm:hidden" aria-label="Primary">
-        {BOTTOM_TABS.map((tab) => (
+        {visibleBottomTabs.map((tab) => (
           <button
             key={tab.key}
             onClick={() => goToSection(tab.key)}
@@ -398,7 +450,7 @@ function AppShell() {
               </button>
             </div>
             <div className="flex flex-col gap-4">
-              {NAV_GROUPS.map((group) => (
+              {visibleGroups.map((group) => (
                 <div key={group.key}>
                   <p className="sidebar-group-title px-0">{group.label}</p>
                   <div className="flex flex-col gap-0.5">

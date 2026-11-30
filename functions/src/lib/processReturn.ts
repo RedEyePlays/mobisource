@@ -4,6 +4,8 @@ import { calculateTax } from './calculateTax.js'
 import { cents } from './types.js'
 import type {
   BulkStock,
+  BulkStockCosts,
+  Cents,
   CreditNote,
   CreditNoteCounter,
   CreditNoteLine,
@@ -14,6 +16,7 @@ import type {
   ReturnLine,
   ReturnReason,
   SalesOrder,
+  SalesOrderLineCosts,
   StockItem,
   StockMovement,
 } from './types.js'
@@ -128,6 +131,14 @@ export async function processReturn(
     }
     const invoice = invoiceSnap.data() as Invoice
 
+    // docs/SCHEMA.md §22 — order.lines[].unitCost lives here, a parallel
+    // array, same index/order as order.lines.
+    const lineCostsSnap = await tx.get(db.collection('salesOrderLineCosts').doc(orderId))
+    if (!lineCostsSnap.exists) {
+      throw new Error(`salesOrderLineCosts not found: ${orderId}`)
+    }
+    const lineCosts = (lineCostsSnap.data() as SalesOrderLineCosts).lineCosts
+
     const alreadyReturned = new Map<string, number>()
     for (const doc of priorReturnsSnap.docs) {
       const priorReturn = doc.data() as Return
@@ -140,14 +151,16 @@ export async function processReturn(
     // Grouped by key, not one order line per key: a sale-discount split
     // (applyDiscounts.ts, docs/SCHEMA.md §21) can leave one bulk SKU with
     // two order lines (a serialized line's itemId is always unique, so its
-    // pool is always exactly one line — nothing changes for it).
-    const orderLinesByKey = new Map<string, OrderLine[]>()
-    for (const line of order.lines) {
+    // pool is always exactly one line — nothing changes for it). Each
+    // pooled entry carries its original index into order.lines so its own
+    // unitCost (lineCosts[index]) is never ambiguous.
+    const orderLinesByKey = new Map<string, { line: OrderLine; unitCost: Cents }[]>()
+    order.lines.forEach((line, index) => {
       const key = returnLineKey(line)
       const pool = orderLinesByKey.get(key) ?? []
-      pool.push(line)
+      pool.push({ line, unitCost: lineCosts[index] })
       orderLinesByKey.set(key, pool)
-    }
+    })
     const invoiceDescByCode = new Map(invoice.lines.map((line) => [line.skuCode, line.description]))
 
     // A single requested return line can resolve to more than one actual
@@ -162,7 +175,7 @@ export async function processReturn(
       if (!pool) {
         throw new Error(`No such line on order ${orderId}: ${key}`)
       }
-      const poolQty = pool.reduce((sum, line) => sum + line.qty, 0)
+      const poolQty = pool.reduce((sum, { line }) => sum + line.qty, 0)
       const already = alreadyReturned.get(key) ?? 0
       if (already + req.qty > poolQty) {
         throw new Error(
@@ -172,8 +185,8 @@ export async function processReturn(
 
       let skip = already
       let remaining = req.qty
-      const chunks: (typeof req & { orderLine: OrderLine })[] = []
-      for (const orderLine of pool) {
+      const chunks: (typeof req & { orderLine: OrderLine; unitCost: Cents })[] = []
+      for (const { line: orderLine, unitCost } of pool) {
         if (skip >= orderLine.qty) {
           skip -= orderLine.qty
           continue
@@ -182,7 +195,7 @@ export async function processReturn(
         skip = 0
         const take = Math.min(availableInLine, remaining)
         if (take > 0) {
-          chunks.push({ ...req, qty: take, orderLine })
+          chunks.push({ ...req, qty: take, orderLine, unitCost })
           remaining -= take
         }
         if (remaining === 0) break
@@ -210,12 +223,15 @@ export async function processReturn(
     for (const r of bulkRestocks) {
       const entry = bulkRestockBySku.get(r.skuCode) ?? { qty: 0, costWeightedSum: 0 }
       entry.qty += r.qty
-      entry.costWeightedSum += r.qty * r.orderLine.unitCost
+      entry.costWeightedSum += r.qty * r.unitCost
       bulkRestockBySku.set(r.skuCode, entry)
     }
     const bulkRestockSkuCodes = [...bulkRestockBySku.keys()]
     const bulkStockRefs = bulkRestockSkuCodes.map((skuCode) => db.collection('bulkStock').doc(skuCode))
     const bulkStockSnaps = await Promise.all(bulkStockRefs.map((ref) => tx.get(ref)))
+    // docs/SCHEMA.md §22 — avgLandedCost lives here, not on bulkStock itself.
+    const bulkStockCostsRefs = bulkRestockSkuCodes.map((skuCode) => db.collection('bulkStockCosts').doc(skuCode))
+    const bulkStockCostsSnaps = await Promise.all(bulkStockCostsRefs.map((ref) => tx.get(ref)))
 
     itemRefs.forEach(({ r }, i) => {
       const snap = itemSnaps[i]
@@ -232,6 +248,9 @@ export async function processReturn(
       if (!bulkStockSnaps[i].exists) {
         throw new Error(`bulkStock not found: ${skuCode}`)
       }
+      if (!bulkStockCostsSnaps[i].exists) {
+        throw new Error(`bulkStockCosts not found: ${skuCode}`)
+      }
     })
 
     const returnLines: ReturnLine[] = resolved.map((r) => ({
@@ -241,7 +260,7 @@ export async function processReturn(
       reason: r.reason,
       disposition: r.disposition,
       unitPrice: r.orderLine.unitPrice,
-      unitCost: r.orderLine.unitCost,
+      unitCost: r.unitCost,
       ...(r.orderLine.unitPriceOriginal != null ? { unitPriceOriginal: r.orderLine.unitPriceOriginal } : {}),
     }))
 
@@ -331,7 +350,7 @@ export async function processReturn(
         skuCode: r.skuCode,
         itemId: r.itemId as string,
         qty: r.disposition === 'restock' ? 1 : 0,
-        unitCost: r.orderLine.unitCost,
+        unitCost: r.unitCost,
         ref: orderId,
         brand: 'mobisource',
         note: `${r.reason} / ${r.disposition}`,
@@ -346,11 +365,13 @@ export async function processReturn(
     bulkRestockSkuCodes.forEach((skuCode, i) => {
       const { qty, costWeightedSum } = bulkRestockBySku.get(skuCode)!
       const stock = bulkStockSnaps[i].data() as BulkStock
+      const stockCosts = bulkStockCostsSnaps[i].data() as BulkStockCosts
       const newQtyOnHand = stock.qtyOnHand + qty
       const blendedCost = cents(
-        Math.round((stock.qtyOnHand * stock.avgLandedCost + costWeightedSum) / newQtyOnHand),
+        Math.round((stock.qtyOnHand * stockCosts.avgLandedCost + costWeightedSum) / newQtyOnHand),
       )
-      tx.update(bulkStockRefs[i], { qtyOnHand: newQtyOnHand, avgLandedCost: blendedCost })
+      tx.update(bulkStockRefs[i], { qtyOnHand: newQtyOnHand })
+      tx.update(bulkStockCostsRefs[i], { avgLandedCost: blendedCost })
     })
 
     bulkRestocks.forEach((r) => {
@@ -362,7 +383,7 @@ export async function processReturn(
         skuCode: r.skuCode,
         itemId: '',
         qty: r.qty,
-        unitCost: r.orderLine.unitCost,
+        unitCost: r.unitCost,
         ref: orderId,
         brand: 'mobisource',
         note: `${r.reason} / ${r.disposition}`,
@@ -381,7 +402,7 @@ export async function processReturn(
           skuCode: r.skuCode,
           itemId: '',
           qty: 0,
-          unitCost: r.orderLine.unitCost,
+          unitCost: r.unitCost,
           ref: orderId,
           brand: 'mobisource',
           note: `${r.reason} / ${r.disposition}`,

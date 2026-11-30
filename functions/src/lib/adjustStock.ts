@@ -1,6 +1,6 @@
 import type { DocumentReference, Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { FieldValue } from 'firebase-admin/firestore'
-import type { BulkStock, Sku, StockItem, StockItemStatus, StockMovement } from './types.js'
+import type { BulkStock, BulkStockCosts, Sku, StockItem, StockItemCosts, StockItemStatus, StockMovement } from './types.js'
 
 const STATUSES: readonly StockItemStatus[] = ['inStock', 'reserved', 'sold', 'scrapped', 'returned']
 
@@ -98,7 +98,8 @@ export async function adjustStock(db: Firestore, input: AdjustStockInput): Promi
   if (parsed.mode === 'item') {
     return db.runTransaction(async (tx) => {
       const itemRef = db.collection('stockItems').doc(parsed.itemId)
-      const snap = await tx.get(itemRef)
+      const itemCostsRef = db.collection('stockItemCosts').doc(parsed.itemId)
+      const [snap, itemCostsSnap] = await Promise.all([tx.get(itemRef), tx.get(itemCostsRef)])
       if (!snap.exists) {
         throw new Error(`stockItem not found: ${parsed.itemId}`)
       }
@@ -106,6 +107,10 @@ export async function adjustStock(db: Firestore, input: AdjustStockInput): Promi
       if (item.status === parsed.newStatus) {
         return { applied: false, delta: 0, movementIds: [] }
       }
+      if (!itemCostsSnap.exists) {
+        throw new Error(`stockItemCosts not found: ${parsed.itemId}`)
+      }
+      const allocatedCost = (itemCostsSnap.data() as StockItemCosts).allocatedCost
 
       const wasCounted = item.status === 'inStock'
       const isCounted = parsed.newStatus === 'inStock'
@@ -117,7 +122,7 @@ export async function adjustStock(db: Firestore, input: AdjustStockInput): Promi
         skuCode: item.skuCode,
         itemId: parsed.itemId,
         qty: delta,
-        unitCost: item.allocatedCost,
+        unitCost: allocatedCost,
         note: `${parsed.reason} (${item.status} -> ${parsed.newStatus})`,
       })
       tx.set(ref, movement)
@@ -136,11 +141,13 @@ export async function adjustStock(db: Firestore, input: AdjustStockInput): Promi
 
     if (sku.trackingMode === 'bulk') {
       const bulkRef = db.collection('bulkStock').doc(parsed.skuCode)
-      const bulkSnap = await tx.get(bulkRef)
-      if (!bulkSnap.exists) {
+      const bulkCostsRef = db.collection('bulkStockCosts').doc(parsed.skuCode)
+      const [bulkSnap, bulkCostsSnap] = await Promise.all([tx.get(bulkRef), tx.get(bulkCostsRef)])
+      if (!bulkSnap.exists || !bulkCostsSnap.exists) {
         throw new Error(`bulkStock has no cost basis yet for ${parsed.skuCode} — receive it before adjusting its count.`)
       }
       const stock = bulkSnap.data() as BulkStock
+      const stockCosts = bulkCostsSnap.data() as BulkStockCosts
       const delta = parsed.newQty - stock.qtyOnHand
       if (delta === 0) {
         return { applied: false, delta: 0, movementIds: [] }
@@ -152,7 +159,7 @@ export async function adjustStock(db: Firestore, input: AdjustStockInput): Promi
         skuCode: parsed.skuCode,
         itemId: '',
         qty: delta,
-        unitCost: stock.avgLandedCost,
+        unitCost: stockCosts.avgLandedCost,
         note: parsed.reason,
       })
       tx.set(ref, movement)
@@ -177,20 +184,27 @@ export async function adjustStock(db: Firestore, input: AdjustStockInput): Promi
     }
 
     const toWriteOff = inStockSnap.docs.slice(0, -delta)
+    const itemCostsSnaps = await Promise.all(
+      toWriteOff.map((doc) => tx.get(db.collection('stockItemCosts').doc(doc.id))),
+    )
     const movementIds: string[] = []
-    for (const doc of toWriteOff) {
+    toWriteOff.forEach((doc, i) => {
       const item = doc.data() as StockItem
+      if (!itemCostsSnaps[i].exists) {
+        throw new Error(`stockItemCosts not found: ${item.itemId}`)
+      }
+      const allocatedCost = (itemCostsSnaps[i].data() as StockItemCosts).allocatedCost
       tx.update(doc.ref, { status: 'scrapped' } satisfies WithFieldValue<Pick<StockItem, 'status'>>)
       const { ref, movement } = buildMovement(db, {
         skuCode: parsed.skuCode,
         itemId: item.itemId,
         qty: -1,
-        unitCost: item.allocatedCost,
+        unitCost: allocatedCost,
         note: parsed.reason,
       })
       tx.set(ref, movement)
       movementIds.push(ref.id)
-    }
+    })
 
     return { applied: true, delta, movementIds }
   })

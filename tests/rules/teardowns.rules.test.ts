@@ -11,16 +11,16 @@ import { afterAll, afterEach, beforeAll, describe, it } from 'vitest'
 let testEnv: RulesTestEnvironment
 
 const TEARDOWN_ID = 'teardown1'
+// docs/SCHEMA.md §22: donorCost/allocations/costCheck live on the sibling
+// teardownCosts/{teardownId} doc now, never here — "Teardown: no allocated
+// costs shown" to staff.
 const TEARDOWN_DOC = {
   teardownId: TEARDOWN_ID,
   donorId: 'donor1',
   performedAt: new Date('2026-08-31'),
-  donorCost: 40000,
-  allocations: [{ skuCode: 'MS-SCRN-IP14P-A-PULL', expectedResale: 22000, sharePct: 1, allocatedCost: 40000 }],
   itemsCreated: ['item1'],
   scrapped: [],
   notHarvested: [],
-  costCheck: 40000,
 }
 
 beforeAll(async () => {
@@ -56,6 +56,15 @@ describe('teardowns rules', () => {
   })
 
   it('allows a read from an authenticated staff client', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `teardowns/${TEARDOWN_ID}`), TEARDOWN_DOC)
+    })
+
+    const db = testEnv.authenticatedContext('staff1', { role: 'staff' }).firestore()
+    await assertSucceeds(getDoc(doc(db, `teardowns/${TEARDOWN_ID}`)))
+  })
+
+  it('allows a read from a legacy staff:true client (no role claim)', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), `teardowns/${TEARDOWN_ID}`), TEARDOWN_DOC)
     })

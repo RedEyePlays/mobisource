@@ -597,6 +597,22 @@ truth per number (rule 4): the batch doc would otherwise carry the same
 costs Firestore already has, with no single writer keeping them in sync
 after the fact.
 
+**Cost fields moved to sibling collections (roles, CLAUDE.md rule 2):**
+Firestore rules can only allow/deny a whole document, not a field, so a
+cost figure that must stay hidden from a `staff`-role account can't sit on
+a doc that role otherwise needs to read. Every field below moved off its
+old doc onto a same-ID sibling, written only by the same transaction as the
+doc beside it — manager/owner-only to read, never staff:
+- `donors.purchaseCost/purchaseCurrency/fxRateUsed/resoldPrice/resoldDate` → `donorCosts/{donorId}`
+- `stockItems.allocatedCost` → `stockItemCosts/{itemId}`
+- `bulkStock.avgLandedCost` → `bulkStockCosts/{skuCode}`
+- `teardowns.donorCost/allocations/costCheck` → `teardownCosts/{teardownId}`
+- `phoneBatches.fxRate/totalPaid/totalCAD` → `phoneBatchCosts/{batchId}`
+- `salesOrders.lines[].unitCost` → `salesOrderLineCosts/{orderId}.lineCosts[]`, a parallel array at the same index as `lines[]`
+
+`returns` and `stockMovements` are unchanged — both stay manager+-only
+collections in their entirety, so there's no field to split out of either.
+
 ## 3.5 Teardown profiles
 
 The output set depends on **model + donor grade**, not model alone. Store it as a template so teardown intake is a checklist, not a decision every time.
@@ -1892,3 +1908,243 @@ other internal index collection in this doc — only `createSku`/`updateSku`
 (admin SDK) ever write it. Covered by rules-emulator tests
 (`tests/rules/skuBarcodeIndex.rules.test.ts`) exercising both the allowed
 read and the denied write, per CLAUDE.md's rules-verification rule.
+
+## 22. Roles, the cost/public doc split, and Settings
+
+Before this, there was exactly one permission: an account either had the
+`staff: true` custom claim or it didn't, and every collection granted that
+one claim full read access — including every cost and margin figure in the
+system (CLAUDE.md rules 1 and 2 existed on paper, not in the rules file).
+
+### Three roles
+
+A `role` custom claim: `'owner' | 'manager' | 'staff'`, strictly ordered
+(owner ⊇ manager ⊇ staff — "requires manager" also passes for an owner).
+Resolved identically in two places that can't share code (`firestore.rules`
+can't import TypeScript):
+
+- **Callables** — `functions/src/lib/roles.ts`'s `roleFromClaims()` /
+  `requireRole(request, minimum)`. Every callable calls `requireRole` once,
+  at the top, with its own minimum from the table below — the 14 files'
+  worth of copy-pasted `requireStaff` helpers (and 3 more with no helper
+  at all, just an inline check) are gone; a grep for `token.staff` across
+  `functions/src` finds it only inside `roleFromClaims`.
+- **Rules** — `firestore.rules`'s `roleOf()` / `isAtLeast(minRole)`. Every
+  collection's `allow read` is now `isStaff()` (kept as the floor-permission
+  name, meaning "signed in with at least a staff-level role" — not
+  literally the staff role), `isManager()`, or `isOwner()`.
+
+**Legacy accounts never auto-promote.** An account with `staff: true` and
+no `role` claim resolves to `'staff'` in both places above — never higher,
+and never automatically assigned a `role` claim either; it stays exactly
+as it is until an owner explicitly sets its role (Settings → Users, or
+`scripts/grantRole.ts` for the very first owner). `roleFromClaims`/`roleOf`
+are the only two places that read `token.staff` at all.
+
+| Area | Staff | Manager | Owner |
+|---|---|---|---|
+| Sell: scan, cart, split pay, park, reprint (`createOrder`/`confirmOrder`/`cancelOrder`/`getInvoicePdf`) | ✓ | ✓ | ✓ |
+| Discount up to the staff limit (`config/sales.staffDiscountLimitPct`) | ✓ | ✓ | ✓ |
+| Discount past the limit, or below cost | — | ✓ | ✓ |
+| Daily close: today (`closeDay`) | ✓ | ✓ | ✓ |
+| Daily close: history (`dailyCloses` read, beyond ~24h — see below) | — | ✓ | ✓ |
+| Inventory and Count (`adjustStock`) — quantities/locations, no costs | ✓ | ✓ | ✓ |
+| Teardown (`performTeardown`) — no allocated costs shown | ✓ | ✓ | ✓ |
+| Single donor intake (`intakeDonor`) | ✓ | ✓ | ✓ |
+| SKUs: view, print labels; one-time `assignSkuNumbers` backfill | ✓ | ✓ | ✓ |
+| SKUs: create/edit/deactivate | — | ✓ | ✓ |
+| Phone batches (`receivePhoneBatch`), bulk receiving (`receiveBulkShipment`/`applyReceiptShipping`), returns (`processReturn`/`getCreditNotePdf`), wholesale orders (`addOrderCost`), teardown profiles | — | ✓ | ✓ |
+| Buyers/suppliers: view | ✓ | ✓ | ✓ |
+| Buyers/suppliers: create/edit | — | ✓ | ✓ |
+| Any cost, margin, expense (`recordExpense`), value on hand, report | — | ✓ | ✓ |
+| Settings: business, tax, users, sales config, one-time cost-split migration | — | — | ✓ |
+| Settings: this device's printer | ✓ | ✓ | ✓ |
+
+### Hiding costs for real
+
+Firestore rules allow or deny a whole document, never a single field — so
+a cost figure sitting on a doc staff otherwise needs to read (to sell, to
+count, to tear down) was readable regardless of what any screen chose to
+show. Every cost/margin field that used to share a doc with
+staff-necessary data moved onto a same-ID sibling collection, manager+
+only — the exact field list is in §3 ("Cost fields moved to sibling
+collections"). A collection with no staff-necessary data at all
+(`stockMovements`, `bulkReceipts`, `expenses`, `returns`/`creditNotes`,
+`salesOrders/{orderId}/costs`, `phoneBatches`) didn't need a split —
+the whole collection became manager+-only instead.
+
+**One writer per number, still (rule 4):** every callable that writes a
+cost field writes the public doc and its cost-doc sibling in the very
+same transaction — `functions/src/lib/teardownDonor.ts`,
+`intakeDonor.ts`, `receivePhoneBatch.ts`, `receiveBulkShipment.ts`,
+`applyReceiptShipping.ts`, `createOrder.ts`, `processReturn.ts`,
+`adjustStock.ts`. No cost value is ever read from, or written to, two
+places.
+
+**`dailyCloses` — the one temporal rule, not a field split.** "Daily
+close: today" (staff) vs. "history" (manager+) splits on the document's
+*age*, not a field — both views read the exact same fields. Rules can't
+format `request.time` into a calendar-date string to compare against the
+doc's own `date`, so "today" is approximated as "closed within the last
+24 hours": generous enough a cashier can always read back the till they
+just closed, tight enough that a prior business day reliably reads as
+history. `allow list` on this collection is manager+ only outright —
+staff only ever `get`s its own just-closed day by its known doc ID, never
+enumerates the collection.
+
+**Migration (`migrateCostSplit`, owner-only, `functions/src/lib/
+migrateCostSplit.ts`).** A pre-existing doc (from before this shipped)
+still carries its cost field embedded — the new rules can't filter a
+field out of a document that still has it, so **run this once, immediately
+after deploying**, before relying on the new rules to actually hide
+anything on old data. Idempotent and safe to interrupt: processed in
+batches, each batch its own transaction that re-reads every doc fresh and
+skips any that's already missing its one "not yet migrated" signal field
+— a second full run finds nothing left and does nothing, an interrupted
+run's remainder is picked up correctly by running it again (identical
+shape to `assignSkuNumbers`, §21). New data is never affected — every
+writer callable already produces the split layout from the moment this
+deploys, so the gap this migration closes only ever covers records that
+predate the deploy, and shrinks to zero the moment it finishes running.
+
+**Discounts, enforced server-side, not just warned about in the UI.**
+`createOrder.ts` receives the caller's verified role (`callerRole`, set by
+the `orders.ts` wrapper from its own `requireRole` call — never trusted
+from the client) and, only when it's `'staff'`, checks every final line
+after discounts are resolved: a line priced below its own `unitCost` is
+rejected outright ("...requires a manager"), and a line discounted past
+`config/sales.staffDiscountLimitPct` off its `listUnitPrice` is rejected
+the same way — whether the discount got there via a line override, a sale
+discount, or both combined. A manager or owner caller is never checked.
+The UI's own below-cost/limit warnings are exactly that: warnings: a
+staff cashier can still *try* to charge below cost or past the limit, and
+the server is what actually stops it.
+
+### No lockout, no escalation
+
+- `scripts/grantRole.ts <email> <owner|manager|staff>` replaces the old
+  `grantStaffClaim.ts` — used once, against the real project, to create
+  the very first owner (there's no signed-in owner yet to call
+  `setUserRole` as, which is exactly the bootstrap problem this script
+  solves). Every role change after that goes through Settings → Users.
+- **Nobody can change their own role** — `setUserRole` rejects a request
+  whose `targetUid` matches the caller's own uid, unconditionally, even
+  for an owner.
+- **The last owner can't be demoted or disabled** — `setUserRole`/
+  `disableUser` count every other Auth account with a resolved role of
+  `'owner'` (paginating `listUsers`, since this shop's account list is
+  small — no separate counter doc; Auth's own claims are already the one
+  source of truth, nothing to keep in sync) and reject the change if that
+  count would hit zero.
+- **A role change or a disable takes effect without a sign-out.**
+  `setUserRole`/`disableUser` revoke the target's refresh tokens and bump
+  `userRoleVersions/{uid}` (`{ bumpedAt: serverTimestamp() }` — rules:
+  `get`-only, and only by that same uid; nobody, not even an owner, reads
+  anyone else's). The affected person's own open session
+  (`AuthContext.tsx`) watches its own `userRoleVersions` doc and, on any
+  change, calls `getIdToken(true)` to pull the fresh claim into a new ID
+  token — a role change is picked up within moments without the person
+  signing out themselves. If they were disabled, that same forced refresh
+  fails (Firebase Auth rejects a token refresh for a disabled account),
+  which `AuthContext.tsx` treats as "signed out from under me" and signs
+  them out locally.
+
+### Settings (`src/settings/`)
+
+Owner-only except the Device tab. Three tabs read/write new `config/*`
+docs through new owner-only callables (`functions/src/config.ts`,
+`updateBusinessConfig`/`addTaxRate`/`updateSalesConfig`); the device tab
+writes nothing to Firestore at all.
+
+- **Business** (`BusinessSettings.tsx`) — `config/business`
+  (`legalName`/`address`/`phone`/`email`/`hstNumber`, plus an optional
+  `logoUrl`). The logo itself never lives in a Firestore doc: it's
+  uploaded to Firebase Storage at `business/logo.{png|jpg}`
+  (`storage.rules`: owner-only write, ≤150KB, PNG/JPEG only; public read,
+  since the business already hands this image to every buyer on a
+  printed invoice) and only the resulting download URL is stored on
+  `config/business`. A change here only ever affects documents issued
+  *after* it — `issueInvoice.ts` reads `config/business` fresh inside its
+  own transaction and freezes a copy onto the invoice (§12), exactly like
+  every other "snapshot at issue time" field in this doc; an old invoice's
+  frozen copy never moves.
+- **Users** (`UsersSettings.tsx`) — lists every Auth account
+  (`listUsersWithRoles`: email, resolved role, disabled, last sign-in);
+  adds one by email + role (`createUserWithRole` creates the account with
+  no password set, then the client calls `sendPasswordResetEmail` itself
+  so the new person gets a set-your-password link); changes a role or
+  disables an account (`setUserRole`/`disableUser` — the lockout/
+  escalation rules above apply here exactly, including that a row can't
+  change its own role, shown as "(you)" instead of a selector). Also hosts
+  the one-time "Run cost-data migration" button (`migrateCostSplit`) —
+  idempotent, reports a per-collection migrated count back.
+- **Tax & Sales** (`TaxSalesSettings.tsx`) — `config/tax`'s rate history
+  is append-only here too: `addTaxRate` only ever adds a new dated entry
+  (`effectiveFrom` must be today or later), never edits or removes one, so
+  a past order's frozen `taxRateBps` (§11) is never disturbed by a rate
+  change. `updateSalesConfig` writes `config/sales`
+  (`staffDiscountLimitPct`, `defaultUsdCadRate`) — the same doc
+  `createOrder.ts` reads to enforce the staff discount ceiling (above).
+  `defaultUsdCadRate` is labeled explicitly as pre-fill-only: it never
+  substitutes for the FX rate actually entered/confirmed on a real USD
+  order (§20) — same "never auto-applied" rule as everywhere else fxRate
+  shows up in this app.
+- **Device** (`DeviceSettings.tsx`, any signed-in role — there's nothing
+  sensitive in a print setting, and whoever's at the counter may need to
+  fix the printer) — `src/printing/printerSettings.ts`'s
+  `getPrinterSettings`/`setPrinterSettings`, `localStorage` only
+  (`mobisource.printerSettings.v1`: `{ serviceUrl, dpi }`), never
+  Firestore — this is this one browser's own setting, not a shared one.
+  Replaces the old build-time `VITE_PRINT_SERVICE_URL` as the fallback:
+  `printClient.ts` now reads `serviceUrl`/`dpi` from here by default. A
+  "Test print" button sends a dummy `sku`-template label through the real
+  print-service HTTP contract (below), so a device problem shows up
+  immediately rather than at the next real sale.
+
+`config/sales`'s read access needed no new `firestore.rules` block: it
+already falls under the existing generic `match /config/{docId}` rule
+(any signed-in role may read, write always denied) — covered explicitly
+by name in `tests/rules/config.rules.test.ts` so a future rule change
+that splits that wildcard apart can't silently drop it without a failing
+test.
+
+### Labels (`print-service/`, `src/printing/`, `src/skus/`)
+
+One unified SKU label layout replaces the old bulk-only one. Every SKU —
+part or accessory, bulk or serialized tracking — can now print a 2"×1"
+shelf/bin label: the SKU number large, the name, and an optional retail
+price line with the print date shown small beside it (off by default for
+a part, on by default for an accessory — `defaultShowPrice(kind)`,
+`src/printing/printClient.ts`), plus the same `skuCode` QR every bulk
+label already carried, so an old printed label still scans correctly
+against `resolveScan` (§21) with no migration needed. This replaces
+today's bulk-only label; the per-unit harvested label (one per serialized
+`stockItem`, QR-encoding `itemId`) is unchanged — scanning a SKU-level
+label at checkout still opens the unit picker exactly as before (§21),
+since there's still no per-unit identity encoded on it.
+
+`print-service/src/zpl.ts`'s `labelLayoutForDpi(dpi)` scales every
+coordinate by `dpi / 203` so the physical label prints the same size at
+either of the ZD421's two supported resolutions, 203 or 300 — `dpi` comes
+from this browser's own `printerSettings` (Device tab above), defaulting
+to 203 for any caller that omits it. The HTTP contract
+(`print-service/src/index.ts`) takes `template: 'harvested' | 'sku'` and
+an optional `dpi`.
+
+Three print entry points, all through the same `printBulkLabels`/
+`SkuLabelFields` client (`src/printing/printClient.ts`):
+
+- **`SkuList.tsx`** — a per-row "Print" column (copies + a per-SKU price
+  checkbox, defaulting per `defaultShowPrice`), plus a multi-select
+  ("Select page" / individual checkboxes) with a single "Print selected
+  (N)" action sharing one copies count across the batch, each label still
+  keyed to its own SKU's price default/toggle.
+- **`SkuForm.tsx`** — after a successful save, a "Saved" panel offers an
+  immediate print of that SKU's new label.
+
+Per CLAUDE.md's print-service README requirement, `docs/labels/` was
+regenerated for this layout change
+(`print-service/scripts/render-previews.ts`): `bulk-label-*` is gone,
+replaced by `sku-label-example.zpl`/`sku-label-preview.svg`;
+`harvested-label-*` is regenerated too (unchanged visually, now dpi-aware)
+to keep both previews in sync with the same script run.

@@ -44,12 +44,15 @@ async function seedSku() {
   })
 }
 
+// docs/SCHEMA.md §22: allocatedCost lives on the sibling stockItemCosts/{itemId}
+// doc now, never on stockItems itself.
 async function seedItem(id: string) {
   await db.collection('stockItems').doc(id).set({
-    itemId: id, skuCode: SCRN, donorId: 'donor1', allocatedCost: 16925, grade: 'A',
+    itemId: id, skuCode: SCRN, donorId: 'donor1', grade: 'A',
     status: 'inStock', location: '', createdAt: new Date('2026-08-30'),
     soldPrice: null, soldDate: null, buyerId: '',
   })
+  await db.collection('stockItemCosts').doc(id).set({ allocatedCost: 16925 })
 }
 
 async function seedBuyer(id: string, overrides: Record<string, unknown> = {}) {

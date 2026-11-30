@@ -4,10 +4,13 @@ import DataList from '../components/DataList'
 import type { DataListColumn } from '../components/DataList'
 import Money from '../components/Money'
 import { modelLabel, partTypeLabel } from '../lib/labels'
-import type { StockItem } from '../types'
+import type { Cents, StockItem } from '../types'
 
 type BucketRow = ReturnType<typeof agingBuckets>['buckets'][number]
 type OldestRow = ReturnType<typeof agingBuckets>['oldest'][number]
+
+/** docs/SCHEMA.md §22 — allocatedCost lives in stockItemCosts, not on the public StockItem doc; Reports.tsx joins the two before passing items here. */
+type StockItemWithCost = StockItem & { allocatedCost: Cents }
 
 function skuLabelFromCode(skuCode: string): string {
   const [, part, model] = skuCode.split('-')
@@ -15,7 +18,7 @@ function skuLabelFromCode(skuCode: string): string {
   return `${modelLabel(model)} · ${partTypeLabel(part)}`
 }
 
-export default function AgingReportView({ stockItems, now }: { stockItems: StockItem[]; now: Date }) {
+export default function AgingReportView({ stockItems, now }: { stockItems: StockItemWithCost[]; now: Date }) {
   const report = useMemo(() => agingBuckets(stockItems, now), [stockItems, now])
 
   const bucketColumns: DataListColumn<BucketRow>[] = [

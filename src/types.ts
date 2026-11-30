@@ -129,9 +129,6 @@ export interface Donor {
   model: string
   imei: string
   imeiBlankReason: string
-  purchaseCost: Cents
-  purchaseCurrency: PurchaseCurrency
-  fxRateUsed: number | null
   purchaseDate: Timestamp
   source: DonorSource
   supplierRef: string
@@ -140,10 +137,17 @@ export interface Donor {
   condition: DonorCondition
   status: DonorStatus
   teardownId: string
-  resoldPrice: Cents | null
-  resoldDate: Timestamp | null
   resoldBuyerId: string
   notes: string
+}
+
+/** `donorCosts/{donorId}` — docs/SCHEMA.md §22. Manager/owner only; staff never fetches this collection. */
+export interface DonorCosts {
+  purchaseCost: Cents
+  purchaseCurrency: PurchaseCurrency
+  fxRateUsed: number | null
+  resoldPrice: Cents | null
+  resoldDate: Timestamp | null
 }
 
 export interface SupplierContact {
@@ -166,13 +170,17 @@ export interface PhoneBatch {
   supplierName: string
   purchaseDate: Timestamp
   currency: PurchaseCurrency
-  fxRate: number | null
-  totalPaid: Cents
-  totalCAD: Cents
   phoneCount: number
   donorIds: string[]
   notes: string
   createdAt: Timestamp
+}
+
+/** `phoneBatchCosts/{batchId}` — docs/SCHEMA.md §22. */
+export interface PhoneBatchCosts {
+  fxRate: number | null
+  totalPaid: Cents
+  totalCAD: Cents
 }
 
 export interface StockItem {
@@ -180,7 +188,6 @@ export interface StockItem {
   itemId: string
   skuCode: string
   donorId: string | null
-  allocatedCost: Cents
   grade: Grade
   status: StockItemStatus
   location: string
@@ -190,12 +197,21 @@ export interface StockItem {
   buyerId: string
 }
 
+/** `stockItemCosts/{itemId}` — docs/SCHEMA.md §22. */
+export interface StockItemCosts {
+  allocatedCost: Cents
+}
+
 export interface BulkStock {
   skuCode: string
   qtyOnHand: number
-  avgLandedCost: Cents
   lastReceivedAt: Timestamp
   reorderPoint: number
+}
+
+/** `bulkStockCosts/{skuCode}` — docs/SCHEMA.md §22. */
+export interface BulkStockCosts {
+  avgLandedCost: Cents
 }
 
 export type ReceiptShippingStatus = 'included' | 'pending' | 'applied'
@@ -260,9 +276,13 @@ export interface OrderLine {
   listUnitPrice: Cents
   /** The final per-unit price actually charged, after any discount. */
   unitPrice: Cents
-  unitCost: Cents
   /** docs/SCHEMA.md §20 — the entered USD price for this line. Omitted for a CAD order. unitPrice is still the authoritative CAD figure every report reads. */
   unitPriceOriginal?: ForeignCents
+}
+
+/** `salesOrderLineCosts/{orderId}` — docs/SCHEMA.md §22. `lineCosts[i]` is line `i`'s unitCost, same index/length as `salesOrders/{orderId}.lines[]`. Manager/owner only. */
+export interface SalesOrderLineCosts {
+  lineCosts: Cents[]
 }
 
 /** docs/SCHEMA.md §21 — one line's price override. */
@@ -385,11 +405,15 @@ export interface Teardown {
   teardownId: string
   donorId: string
   performedAt: Timestamp
-  donorCost: Cents
-  allocations: TeardownAllocation[]
   itemsCreated: string[]
   scrapped: TeardownScrappedEntry[]
   notHarvested: TeardownNotHarvestedEntry[]
+}
+
+/** `teardownCosts/{teardownId}` — docs/SCHEMA.md §22. */
+export interface TeardownCosts {
+  donorCost: Cents
+  allocations: TeardownAllocation[]
   costCheck: Cents
 }
 
@@ -415,6 +439,12 @@ export interface BusinessConfig {
   email: string
   phone: string
   hstNumber: string
+  logoUrl?: string
+}
+
+export interface SalesConfig {
+  staffDiscountLimitPct: number
+  defaultUsdCadRate: number | null
 }
 
 export interface StockMovement {

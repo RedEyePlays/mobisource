@@ -61,8 +61,9 @@ describe('applyReceiptShipping', () => {
     expect(receipt.lines[0].discrepancyCAD).toBe(0)
 
     const stock = (await db.collection('bulkStock').doc(SCRN_AFT).get()).data()!
-    expect(stock.avgLandedCost).toBe(5100)
     expect(stock.qtyOnHand).toBe(10) // quantity never changes when applying shipping
+    const stockCosts = (await db.collection('bulkStockCosts').doc(SCRN_AFT).get()).data()!
+    expect(stockCosts.avgLandedCost).toBe(5100)
   })
 
   it('records a discrepancy for units already sold and leaves their recorded cost alone, per the receipt not restating historical margin', async () => {
@@ -98,8 +99,9 @@ describe('applyReceiptShipping', () => {
     // avgLandedCost blends the $1.00/unit correction into only the 4
     // remaining units: (4*5000 + 4*100) / 4 = 5100.
     const stock = (await db.collection('bulkStock').doc(SCRN_AFT).get()).data()!
-    expect(stock.avgLandedCost).toBe(5100)
     expect(stock.qtyOnHand).toBe(4)
+    const stockCosts = (await db.collection('bulkStockCosts').doc(SCRN_AFT).get()).data()!
+    expect(stockCosts.avgLandedCost).toBe(5100)
 
     // No new stockMovements row was written for the correction — the
     // ledger is append-only and this is a cost-only adjustment, not a
@@ -127,8 +129,8 @@ describe('applyReceiptShipping', () => {
 
     // avgLandedCost is untouched — nothing left to correct, dividing by a
     // zero qtyOnHand would be meaningless.
-    const stock = (await db.collection('bulkStock').doc(SCRN_AFT).get()).data()!
-    expect(stock.avgLandedCost).toBe(5000)
+    const stockCosts = (await db.collection('bulkStockCosts').doc(SCRN_AFT).get()).data()!
+    expect(stockCosts.avgLandedCost).toBe(5000)
   })
 
   it('converts USD shipping using the receipt\'s own captured fxRate', async () => {

@@ -6,6 +6,7 @@ import DataList from '../components/DataList'
 import type { DataListColumn } from '../components/DataList'
 import { ActiveBadge } from '../components/StatusBadge'
 import type { Supplier } from '../types'
+import { isAtLeast, useAuth } from '../AuthContext'
 
 export default function SupplierList({
   onCreate,
@@ -14,6 +15,8 @@ export default function SupplierList({
   onCreate: () => void
   onEdit: (supplier: Supplier) => void
 }) {
+  const { role } = useAuth()
+  const canEdit = isAtLeast(role, 'manager')
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -53,9 +56,11 @@ export default function SupplierList({
             <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
               Refresh
             </button>
-            <button onClick={onCreate} className="btn-primary btn-sm">
-              New supplier
-            </button>
+            {canEdit && (
+              <button onClick={onCreate} className="btn-primary btn-sm">
+                New supplier
+              </button>
+            )}
           </>
         }
       />
@@ -66,11 +71,15 @@ export default function SupplierList({
         columns={columns}
         loading={loading}
         emptyMessage="No suppliers yet."
-        actions={(s) => (
-          <button onClick={() => onEdit(s)} className="btn-secondary btn-sm">
-            Edit
-          </button>
-        )}
+        actions={
+          canEdit
+            ? (s) => (
+                <button onClick={() => onEdit(s)} className="btn-secondary btn-sm">
+                  Edit
+                </button>
+              )
+            : undefined
+        }
       />
     </div>
   )

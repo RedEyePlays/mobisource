@@ -39,12 +39,14 @@ async function seedSku() {
   })
 }
 
+// docs/SCHEMA.md §22: allocatedCost lives on the sibling stockItemCosts/{itemId}
+// doc now, never on stockItems itself.
 async function seedItem(id: string, overrides: Record<string, unknown> = {}) {
+  const { allocatedCost = 16925, ...stockItemOverrides } = overrides
   await db.collection('stockItems').doc(id).set({
     itemId: id,
     skuCode: SCRN,
     donorId: 'donor1',
-    allocatedCost: 16925,
     grade: 'A',
     status: 'inStock',
     location: '',
@@ -52,8 +54,9 @@ async function seedItem(id: string, overrides: Record<string, unknown> = {}) {
     soldPrice: null,
     soldDate: null,
     buyerId: '',
-    ...overrides,
+    ...stockItemOverrides,
   })
+  await db.collection('stockItemCosts').doc(id).set({ allocatedCost })
 }
 
 async function seedBulkSku() {
@@ -65,14 +68,16 @@ async function seedBulkSku() {
   })
 }
 
+// docs/SCHEMA.md §22: avgLandedCost lives on the sibling
+// bulkStockCosts/{skuCode} doc now, never on bulkStock itself.
 async function seedBulkStock(qtyOnHand: number, avgLandedCost = 1200) {
   await db.collection('bulkStock').doc(BATT).set({
     skuCode: BATT,
     qtyOnHand,
-    avgLandedCost,
     lastReceivedAt: new Date('2026-08-30'),
     reorderPoint: 0,
   })
+  await db.collection('bulkStockCosts').doc(BATT).set({ avgLandedCost })
 }
 
 async function seedBuyer(id: string, overrides: Record<string, unknown> = {}) {
@@ -205,7 +210,7 @@ describe('expireStaleQuotes', () => {
     await db.collection('salesOrders').doc(orderId).set({
       orderId,
       buyerId: 'buyer1',
-      lines: [{ skuCode: SCRN, itemId, qty: 1, unitPrice: 24000, unitCost: 16925 }],
+      lines: [{ skuCode: SCRN, itemId, qty: 1, unitPrice: 24000 }],
       subtotal: 24000,
       tax: 3120,
       taxRateBps: 1300,
@@ -215,6 +220,8 @@ describe('expireStaleQuotes', () => {
       createdAt: Timestamp.fromDate(new Date(Date.now() - daysOld * 24 * 60 * 60 * 1000)),
       paymentMethod: null,
     })
+    // docs/SCHEMA.md §22 — lines[].unitCost lives here, a parallel array.
+    await db.collection('salesOrderLineCosts').doc(orderId).set({ lineCosts: [16925] })
   }
 
   it('expires and releases a quote older than 7 days', async () => {
@@ -256,7 +263,7 @@ describe('expireStaleQuotes', () => {
     await db.collection('salesOrders').doc('boundary-order').set({
       orderId: 'boundary-order',
       buyerId: 'buyer1',
-      lines: [{ skuCode: SCRN, itemId: 'boundary-item', qty: 1, unitPrice: 24000, unitCost: 16925 }],
+      lines: [{ skuCode: SCRN, itemId: 'boundary-item', qty: 1, unitPrice: 24000 }],
       subtotal: 24000,
       tax: 3120,
       taxRateBps: 1300,
@@ -266,6 +273,7 @@ describe('expireStaleQuotes', () => {
       createdAt: Timestamp.fromDate(exactlySevenDaysAgo),
       paymentMethod: null,
     })
+    await db.collection('salesOrderLineCosts').doc('boundary-order').set({ lineCosts: [16925] })
 
     const result = await expireStaleQuotes(db, { asOf })
     expect(result.expiredOrderIds).toEqual(['boundary-order'])

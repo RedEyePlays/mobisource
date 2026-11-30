@@ -7,13 +7,14 @@
 // module matrix a scanner would see, and draws it as SVG rects rather than
 // producing a PNG (which would need a native canvas library — see
 // print-service/README.md's "Regenerating previews" section for why SVG
-// was chosen). Run via `npm run render-previews`.
+// was chosen). Run via `npm run render-previews`. Always renders at
+// 203dpi (LABEL_LAYOUT's default) — see docs/labels/ for the result.
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import QRCode from 'qrcode'
-import { bulkLabelZpl, harvestedLabelZpl, LABEL_LAYOUT } from '../src/zpl.js'
-import type { BulkLabelFields, HarvestedLabelFields } from '../src/zpl.js'
+import { harvestedLabelZpl, LABEL_LAYOUT, skuLabelZpl } from '../src/zpl.js'
+import type { HarvestedLabelFields, SkuLabelFields } from '../src/zpl.js'
 
 const SCALE = 3 // pixels per ZPL dot, for a comfortably-sized on-screen preview
 const QR_BOX_DOTS = LABEL_LAYOUT.heightDots - LABEL_LAYOUT.qrY * 2 // square QR area, symmetric top/bottom margin
@@ -67,18 +68,25 @@ async function renderHarvestedPreview(fields: HarvestedLabelFields): Promise<str
   return labelFrame(widthPx, heightPx, body)
 }
 
-async function renderBulkPreview(fields: BulkLabelFields): Promise<string> {
-  const { model, grade, partType, skuCode } = fields
+async function renderSkuPreview(fields: SkuLabelFields): Promise<string> {
+  const { skuNumber, name, skuCode, priceCents, showPrice, printDateLabel } = fields
   const widthPx = LABEL_LAYOUT.widthDots * SCALE
   const heightPx = LABEL_LAYOUT.heightDots * SCALE
   const m = LABEL_LAYOUT.margin * SCALE
 
   const qr = await qrRectsSvg(skuCode, LABEL_LAYOUT.qrX, LABEL_LAYOUT.qrY, QR_BOX_DOTS)
 
+  const priceLine =
+    showPrice && priceCents != null
+      ? `<text x="${m}" y="${(LABEL_LAYOUT.priceY + LABEL_LAYOUT.priceFontSize * 0.8) * SCALE}" font-family="Arial, Helvetica, sans-serif" font-size="20">$${(priceCents / 100).toFixed(2)}</text>
+  <text x="${(LABEL_LAYOUT.margin + LABEL_LAYOUT.dateOffsetX) * SCALE}" y="${(LABEL_LAYOUT.priceY + LABEL_LAYOUT.priceFontSize * 0.8) * SCALE}" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="#64748b">· ${escapeXml(printDateLabel ?? '')}</text>`
+      : ''
+
   const body = `
-  <text x="${m}" y="60" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="30">${escapeXml(model)}</text>
-  <text x="${m}" y="90" font-family="Arial, Helvetica, sans-serif" font-size="18">${escapeXml(partType)} · Grade ${escapeXml(grade)}</text>
-  <text x="${m}" y="118" font-family="'Courier New', monospace" font-size="16">${escapeXml(skuCode)}</text>
+  <text x="${m}" y="34" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="26">${escapeXml(name)}</text>
+  <text x="${m}" y="${(LABEL_LAYOUT.codeY + 12) * SCALE}" font-family="'Courier New', monospace" font-size="16">${escapeXml(skuCode)}</text>
+  <text x="${LABEL_LAYOUT.qrX * SCALE}" y="${(LABEL_LAYOUT.numberY + LABEL_LAYOUT.numberFontSize * 0.8) * SCALE}" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="28">#${skuNumber}</text>
+  ${priceLine}
   ${qr}
   <text x="${(LABEL_LAYOUT.qrX) * SCALE}" y="${heightPx - 10}" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#64748b">QR: skuCode — same on every unit</text>
   `
@@ -94,18 +102,20 @@ async function main() {
     grade: 'A',
     model: 'IP14P',
   }
-  const bulkFields: BulkLabelFields = {
+  const skuFields: SkuLabelFields = {
     skuCode: 'MS-BATT-IP14P-N-AFT',
-    model: 'IP14P',
-    grade: 'N',
-    partType: 'BATT',
+    skuNumber: 10042,
+    name: 'iPhone 14 Pro · Battery · New',
+    priceCents: 2200,
+    showPrice: true,
+    printDateLabel: 'Nov 30',
   }
 
   const harvestedSvg = await renderHarvestedPreview(harvestedFields)
-  const bulkSvg = await renderBulkPreview(bulkFields)
+  const skuSvg = await renderSkuPreview(skuFields)
 
   await writeFile(path.join(OUT_DIR, 'harvested-label-preview.svg'), harvestedSvg, 'utf8')
-  await writeFile(path.join(OUT_DIR, 'bulk-label-preview.svg'), bulkSvg, 'utf8')
+  await writeFile(path.join(OUT_DIR, 'sku-label-preview.svg'), skuSvg, 'utf8')
 
   // Also drop the literal ZPL next to the previews, so it's obvious the
   // preview and the real print job come from the same field values.
@@ -114,7 +124,7 @@ async function main() {
     harvestedLabelZpl(harvestedFields),
     'utf8',
   )
-  await writeFile(path.join(OUT_DIR, 'bulk-label-example.zpl'), bulkLabelZpl(bulkFields, 25), 'utf8')
+  await writeFile(path.join(OUT_DIR, 'sku-label-example.zpl'), skuLabelZpl(skuFields, 25), 'utf8')
 
   console.log(`Wrote label previews + example ZPL to ${OUT_DIR}`)
 }

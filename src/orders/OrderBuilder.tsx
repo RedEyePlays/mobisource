@@ -6,12 +6,18 @@ import PageHeader from '../components/PageHeader'
 import Money, { formatMoney } from '../components/Money'
 import type { Buyer, Cents, ForeignCents, OrderLine, PurchaseCurrency, StockItem } from '../types'
 
+// createOrder's own response carries each line's unitCost for a manager+
+// caller (docs/SCHEMA.md §22) — stripped server-side for staff, since it
+// never lives on the stored salesOrders doc either. Optional here rather
+// than on OrderLine itself, which mirrors only what's actually persisted.
+type QuoteLine = OrderLine & { unitCost?: Cents }
+
 interface CreateOrderResult {
   orderId: string
   subtotal: Cents
   tax: Cents
   total: Cents
-  lines: OrderLine[]
+  lines: QuoteLine[]
   currency: PurchaseCurrency
   fxRate: number | null
 }
@@ -103,7 +109,10 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
   }
 
   if (quote) {
-    const margin = quote.lines.reduce((sum, line) => sum + (line.unitPrice - line.unitCost) * line.qty, 0)
+    const showCost = quote.lines.every((line) => line.unitCost != null)
+    const margin = showCost
+      ? quote.lines.reduce((sum, line) => sum + (line.unitPrice - line.unitCost!) * line.qty, 0)
+      : null
     const quoteIsUsd = quote.currency === 'USD'
     return (
       <div className="mx-auto max-w-lg p-4 sm:p-6">
@@ -114,7 +123,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
               <tr>
                 <th>SKU</th>
                 <th>Price</th>
-                <th>Cost</th>
+                {showCost && <th>Cost</th>}
               </tr>
             </thead>
             <tbody>
@@ -127,7 +136,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
                       <span className="text-muted text-sm"> (${((line.unitPriceOriginal as ForeignCents) / 100).toFixed(2)} USD)</span>
                     )}
                   </td>
-                  <td>{formatMoney(line.unitCost)}</td>
+                  {showCost && <td>{formatMoney(line.unitCost!)}</td>}
                 </tr>
               ))}
             </tbody>
@@ -153,10 +162,12 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
             <span className="section-title">Total:</span>
             <Money amount={quote.total} size="hero" />
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Margin:</span>
-            <Money amount={margin as Cents} size="md" />
-          </div>
+          {showCost && (
+            <div className="flex items-center justify-between">
+              <span className="text-muted text-sm">Margin:</span>
+              <Money amount={margin as Cents} size="md" />
+            </div>
+          )}
         </div>
 
         {quoteIsUsd && (

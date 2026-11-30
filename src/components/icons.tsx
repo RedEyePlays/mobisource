@@ -97,6 +97,15 @@ export function IconMore() {
   )
 }
 
+export function IconSettings() {
+  return (
+    <Svg>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3.5v2.4M12 18.1v2.4M4.9 7l2.1 1.2M17 15.8l2.1 1.2M4.9 17l2.1-1.2M17 8.2l2.1-1.2M3.5 12h2.4M18.1 12h2.4" />
+    </Svg>
+  )
+}
+
 export function IconChevronLeft() {
   return (
     <Svg>

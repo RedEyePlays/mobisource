@@ -4,16 +4,19 @@ import DataList from '../components/DataList'
 import type { DataListColumn } from '../components/DataList'
 import Money from '../components/Money'
 import { modelLabel, shortId } from '../lib/labels'
-import type { Donor, StockItem } from '../types'
+import type { Cents, Donor, StockItem } from '../types'
 
 type ModelRoiRow = ReturnType<typeof donorRoiByModel>['byModel'][number]
 type DonorRoiRow = ReturnType<typeof donorRoiByModel>['byDonor'][number]
+
+/** docs/SCHEMA.md §22 — purchaseCost lives in donorCosts, not on the public Donor doc; Reports.tsx joins the two before passing donors here. */
+type DonorWithCost = Donor & { purchaseCost: Cents }
 
 function formatRoi(roi: number | null) {
   return roi == null ? '—' : `${(roi * 100).toFixed(1)}%`
 }
 
-export default function DonorRoiReport({ donors, stockItems }: { donors: Donor[]; stockItems: StockItem[] }) {
+export default function DonorRoiReport({ donors, stockItems }: { donors: DonorWithCost[]; stockItems: StockItem[] }) {
   const report = useMemo(() => donorRoiByModel(donors, stockItems), [donors, stockItems])
 
   const byModelColumns: DataListColumn<ModelRoiRow>[] = [

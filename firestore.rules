@@ -2,10 +2,44 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Single role for now: an internal staff account. No other roles exist yet.
-    function isStaff() {
-      return request.auth != null && request.auth.token.staff == true;
+    // Roles — docs/SCHEMA.md §22. Three roles, strictly ordered: staff <
+    // manager < owner. A legacy account (the old single-permission system,
+    // `staff: true` and no `role` claim) reads as 'staff' here — never
+    // promoted automatically; an owner has to explicitly set its role.
+    // This mirrors functions/src/lib/roles.ts exactly (rules can't import
+    // that file, so the two are kept in lockstep by hand) — a grep for
+    // `token.staff` anywhere in this file or in functions/src should only
+    // ever find it inside roleOf() / roles.ts's roleFromClaims.
+    function roleOf() {
+      return request.auth == null ? null
+        : ('role' in request.auth.token ? request.auth.token.role
+            : (request.auth.token.staff == true ? 'staff' : null));
     }
+
+    function roleRank(r) {
+      return r == 'owner' ? 2 : (r == 'manager' ? 1 : (r == 'staff' ? 0 : -1));
+    }
+
+    function isAtLeast(minRole) {
+      return roleRank(roleOf()) >= roleRank(minRole);
+    }
+
+    // Kept as the floor-permission name used throughout this file (every
+    // signed-in role satisfies it) — semantically "signed in with at least
+    // a staff-level role," not literally the staff role.
+    function isStaff() {
+      return isAtLeast('staff');
+    }
+
+    function isManager() {
+      return isAtLeast('manager');
+    }
+
+    function isOwner() {
+      return isAtLeast('owner');
+    }
+
+    // --- Public docs: cost/margin fields stripped out, staff-readable ---
 
     match /skus/{skuCode} {
       allow read: if isStaff();
@@ -18,11 +52,6 @@ service cloud.firestore {
     }
 
     match /teardownProfiles/{profileId} {
-      allow read: if isStaff();
-      allow write: if false;
-    }
-
-    match /stockMovements/{movementId} {
       allow read: if isStaff();
       allow write: if false;
     }
@@ -52,11 +81,6 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    match /bulkReceipts/{receiptId} {
-      allow read: if isStaff();
-      allow write: if false;
-    }
-
     match /supplierSkuMap/{mapId} {
       allow read: if isStaff();
       allow write: if false;
@@ -77,26 +101,6 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    match /returns/{returnId} {
-      allow read: if isStaff();
-      allow write: if false;
-    }
-
-    match /creditNotes/{creditNoteId} {
-      allow read: if isStaff();
-      allow write: if false;
-    }
-
-    match /expenses/{expenseId} {
-      allow read: if isStaff();
-      allow write: if false;
-    }
-
-    match /dailyCloses/{date} {
-      allow read: if isStaff();
-      allow write: if false;
-    }
-
     match /suppliers/{supplierId} {
       allow read: if isStaff();
       allow write: if false;
@@ -110,11 +114,6 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    match /phoneBatches/{batchId} {
-      allow read: if isStaff();
-      allow write: if false;
-    }
-
     // Enforces skus.barcode uniqueness (docs/SCHEMA.md §1), same pattern
     // as supplierNamesIndex — no UI reads this directly, but every
     // collection gets explicit rules regardless.
@@ -123,15 +122,122 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // salesOrders/{orderId}/costs/{costId} (docs/SCHEMA.md §20). A
-    // recursive-wildcard match rather than a nested one under salesOrders:
-    // the reports layer reads costs across every order at once via
-    // collectionGroup('costs'), and Firestore only matches a
-    // cross-collection query against a rule written this way — a fixed
+    // --- Cost docs (docs/SCHEMA.md §22) — the sibling half of every doc
+    // above that used to carry a cost/margin field directly. Manager and
+    // owner only, never staff, however the public doc next to each of
+    // these is read. ---
+
+    match /stockItemCosts/{itemId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    match /donorCosts/{donorId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    match /teardownCosts/{teardownId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    match /bulkStockCosts/{skuCode} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    match /salesOrderLineCosts/{orderId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    match /phoneBatchCosts/{batchId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    // --- Manager+ only, whole document — no staff-facing feature needs
+    // any part of these, so there's nothing to split a cost field out of;
+    // the entire collection is the sensitive part. ---
+
+    match /stockMovements/{movementId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    match /bulkReceipts/{receiptId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    // Returns and credit notes are a manager+-only feature end to end
+    // (brief's role table: "Phone batches, bulk receiving, returns,
+    // wholesale orders") — staff never processes one and never needs to
+    // read one back.
+    match /returns/{returnId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    match /creditNotes/{creditNoteId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    match /phoneBatches/{batchId} {
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    // salesOrders/{orderId}/costs/{costId} (docs/SCHEMA.md §20) — sale
+    // costs (shipping/courier/fees), manager+ only. A recursive-wildcard
+    // match rather than a nested one under salesOrders: the reports layer
+    // reads costs across every order at once via collectionGroup('costs'),
+    // and Firestore only matches a cross-collection query against a
+    // recursive-wildcard rules pattern — a fixed
     // salesOrders/{orderId}/costs/{costId} match wouldn't cover it, even
     // though it would cover a single subcollection doc get.
     match /{path=**}/costs/{costId} {
-      allow read: if isStaff();
+      allow read: if isManager();
+      allow write: if false;
+    }
+
+    // dailyCloses — the one collection with a *temporal* rule instead of a
+    // field split: "Daily close: today" is staff-level, "history" is
+    // manager+ (brief's role table), but the fields on both are identical
+    // — there's nothing to move to a sibling doc. Rules can't format
+    // request.time into a calendar-date string to compare against the
+    // doc's own `date`, so "today" is approximated as "closed within the
+    // last 24 hours" — generous enough that a cashier can always read back
+    // the till they just closed, tight enough that anything from a prior
+    // business day reliably reads as history. Documented in docs/SCHEMA.md
+    // §22. Listing (browsing more than one doc at a time) is manager+
+    // only outright — a staff account only ever needs to get its own
+    // just-closed day by its known date, never enumerate the collection.
+    match /dailyCloses/{date} {
+      allow get: if isManager()
+        || (isStaff() && request.time.toMillis() - resource.data.closedAt.toMillis() < 24 * 60 * 60 * 1000);
+      allow list: if isManager();
+      allow write: if false;
+    }
+
+    // One doc per user, bumped (serverTimestamp) by setUserRole/disableUser
+    // (functions/src/users.ts) whenever that user's role or disabled state
+    // changes — AuthContext.tsx watches its own doc and forces an ID-token
+    // refresh when it changes, so a role change or a disable takes effect
+    // without the affected person signing out themselves. Self-read only;
+    // nobody, including an owner, reads anyone else's directly (the
+    // Settings user list gets role/lastSignIn from the listUsersWithRoles
+    // callable, which runs as an admin, not from this doc).
+    match /userRoleVersions/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list: if false;
       allow write: if false;
     }
 

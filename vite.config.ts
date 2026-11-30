@@ -15,5 +15,9 @@ export default defineConfig({
     // one file's cleanup interfere mid-test with another's. This was
     // very likely the cause of an earlier "flaky" rules test run too.
     fileParallelism: false,
+    // .claude/worktrees holds isolated checkouts background agents work
+    // in — their own test files are already covered by their own runs;
+    // picking them up here just double-counts and confuses output.
+    exclude: ['**/node_modules/**', '**/.claude/worktrees/**'],
   },
 })

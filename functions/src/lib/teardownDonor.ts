@@ -6,13 +6,16 @@ import type {
   Cents,
   Donor,
   DonorCondition,
+  DonorCosts,
   Grade,
   PartType,
   Sku,
   StockItem,
+  StockItemCosts,
   StockMovement,
   Teardown,
   TeardownAllocation,
+  TeardownCosts,
   TeardownNotHarvestedEntry,
   TeardownProfile,
   TeardownProfileGrade,
@@ -128,7 +131,8 @@ export async function teardownDonor(
 
   return db.runTransaction(async (tx) => {
     const donorRef = db.collection('donors').doc(donorId)
-    const donorSnap = await tx.get(donorRef)
+    const donorCostsRef = db.collection('donorCosts').doc(donorId)
+    const [donorSnap, donorCostsSnap] = await Promise.all([tx.get(donorRef), tx.get(donorCostsRef)])
     if (!donorSnap.exists) {
       throw new Error(`Donor not found: ${donorId}`)
     }
@@ -136,6 +140,10 @@ export async function teardownDonor(
     if (donor.status !== 'intact') {
       throw new Error(`Donor status is '${donor.status}', expected 'intact'.`)
     }
+    if (!donorCostsSnap.exists) {
+      throw new Error(`donorCosts not found: ${donorId}`)
+    }
+    const donorCost = (donorCostsSnap.data() as DonorCosts).purchaseCost
 
     const profileId = `${donor.model}-${mapDonorGradeToProfileGrade(donor.condition)}`
     const profileRef = db.collection('teardownProfiles').doc(profileId)
@@ -209,7 +217,7 @@ export async function teardownDonor(
     }
 
     const allocations = allocateDonorCost(
-      donor.purchaseCost,
+      donorCost,
       sellable.map((p) => ({ skuCode: p.skuCode, expectedResaleCents: p.expectedResaleCents })),
     )
     const allocatedByCode = new Map(allocations.map((a) => [a.skuCode, a.allocatedCostCents]))
@@ -225,7 +233,6 @@ export async function teardownDonor(
         itemId: itemRef.id,
         skuCode: part.skuCode,
         donorId,
-        allocatedCost,
         grade: part.grade as StockItem['grade'],
         status: 'inStock',
         location: '',
@@ -235,6 +242,11 @@ export async function teardownDonor(
         buyerId: '',
       }
       tx.set(itemRef, item)
+      // docs/SCHEMA.md §22 — allocatedCost lives here, manager+ only,
+      // never on the public stockItems doc above. Same transaction,
+      // always.
+      const itemCosts: WithFieldValue<StockItemCosts> = { allocatedCost }
+      tx.set(db.collection('stockItemCosts').doc(itemRef.id), itemCosts)
       itemsCreated.push(itemRef.id)
       allocationsTable.push({
         skuCode: part.skuCode,
@@ -265,7 +277,6 @@ export async function teardownDonor(
         itemId: itemRef.id,
         skuCode: part.skuCode,
         donorId,
-        allocatedCost: cents(0),
         grade: part.grade as StockItem['grade'],
         status: 'scrapped',
         location: '',
@@ -275,6 +286,8 @@ export async function teardownDonor(
         buyerId: '',
       }
       tx.set(itemRef, item)
+      const scrappedItemCosts: WithFieldValue<StockItemCosts> = { allocatedCost: cents(0) }
+      tx.set(db.collection('stockItemCosts').doc(itemRef.id), scrappedItemCosts)
       itemsCreated.push(itemRef.id)
 
       const teardownOutRef = db.collection('stockMovements').doc()
@@ -316,7 +329,7 @@ export async function teardownDonor(
       skuCode: null,
       itemId: donorId,
       qty: -1,
-      unitCost: donor.purchaseCost,
+      unitCost: donorCost,
       ref: donorId,
       brand: 'mobisource',
       note: '',
@@ -329,14 +342,21 @@ export async function teardownDonor(
       teardownId: teardownRef.id,
       donorId,
       performedAt: FieldValue.serverTimestamp(),
-      donorCost: donor.purchaseCost,
-      allocations: allocationsTable,
       itemsCreated,
       scrapped: scrapped.map((p): TeardownScrappedEntry => ({ partType: p.partType as TeardownScrappedEntry['partType'], reason: p.reason })),
       notHarvested,
-      costCheck: cents(costCheck),
     }
     tx.set(teardownRef, teardown)
+
+    // docs/SCHEMA.md §22 — donorCost/allocations/costCheck live here,
+    // manager+ only, never on the public teardowns doc above ("Teardown:
+    // no allocated costs shown" to staff). Same transaction, always.
+    const teardownCosts: WithFieldValue<TeardownCosts> = {
+      donorCost,
+      allocations: allocationsTable,
+      costCheck: cents(costCheck),
+    }
+    tx.set(db.collection('teardownCosts').doc(teardownRef.id), teardownCosts)
 
     tx.update(donorRef, {
       status: 'tornDown',
@@ -348,7 +368,7 @@ export async function teardownDonor(
     // line has been sent to Firestore yet.
     assertAllocationSumsToDonorCost(
       allocationsTable.map((a) => a.allocatedCost),
-      donor.purchaseCost,
+      donorCost,
     )
 
     return { teardownId: teardownRef.id, itemsCreated }

@@ -1,26 +1,19 @@
-import type { CallableRequest } from 'firebase-functions/v2/https'
 import { onCall, HttpsError } from 'firebase-functions/v2/https'
 import { getFirestore } from 'firebase-admin/firestore'
 import type { WithFieldValue } from 'firebase-admin/firestore'
 import { validateBuyerFields } from './lib/validateBuyer.js'
 import type { BuyerFieldsInput } from './lib/validateBuyer.js'
 import type { Buyer } from './lib/types.js'
+import { requireRole } from './lib/roles.js'
 
 const ALLOWED_FIELDS = ['name', 'type', 'tier', 'terms', 'contact', 'taxStatus', 'country']
-
-function requireStaff(request: CallableRequest<unknown>): void {
-  const token = request.auth?.token as Record<string, unknown> | undefined
-  if (token?.staff !== true) {
-    throw new HttpsError('permission-denied', 'Staff only.')
-  }
-}
 
 interface UpdateBuyerInput extends BuyerFieldsInput {
   buyerId?: unknown
 }
 
 export const createBuyer = onCall<BuyerFieldsInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   const data = request.data ?? {}
 
   try {
@@ -49,7 +42,7 @@ export const createBuyer = onCall<BuyerFieldsInput>(async (request) => {
 })
 
 export const updateBuyer = onCall<UpdateBuyerInput>(async (request) => {
-  requireStaff(request)
+  requireRole(request, 'manager')
   const { buyerId, ...updates } = request.data ?? {}
 
   if (!buyerId) {

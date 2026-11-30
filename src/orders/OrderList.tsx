@@ -12,10 +12,12 @@ import { SalesOrderStatusBadge } from '../components/StatusBadge'
 import EmptyState from '../components/EmptyState'
 import OverflowMenu from '../components/OverflowMenu'
 import { orderLabel } from '../lib/labels'
-import type { Buyer, Cents, OrderCost, OrderCostType, SalesOrder, Sku } from '../types'
+import type { Buyer, Cents, OrderCost, OrderCostType, SalesOrder, SalesOrderLineCosts, Sku } from '../types'
+import { isAtLeast, useAuth } from '../AuthContext'
 
-function margin(order: SalesOrder): Cents {
-  return order.lines.reduce((sum, line) => sum + (line.unitPrice - line.unitCost) * line.qty, 0) as Cents
+function margin(order: SalesOrder, lineCosts: Cents[] | undefined): Cents | null {
+  if (!lineCosts || lineCosts.length !== order.lines.length) return null
+  return order.lines.reduce((sum, line, i) => sum + (line.unitPrice - lineCosts[i]) * line.qty, 0) as Cents
 }
 
 const DAY_MS = 1000 * 60 * 60 * 24
@@ -35,8 +37,16 @@ interface AddOrderCostResult {
 }
 
 export default function OrderList({ onCreate, onReturn }: { onCreate: () => void; onReturn: (order: SalesOrder) => void }) {
+  const { role } = useAuth()
+  // OrderBuilder (wholesale "New order") and Returns are both manager+
+  // per docs/SCHEMA.md §22; the 'orders' section itself stays staff+
+  // visible at nav level so staff can still see/reprint orders here —
+  // these entry points are gated here instead, at the component level.
+  const canCreateOrReturn = isAtLeast(role, 'manager')
+  const showCost = isAtLeast(role, 'manager')
   const [orders, setOrders] = useState<SalesOrder[]>([])
   const [buyersById, setBuyersById] = useState<Record<string, Buyer>>({})
+  const [lineCostsByOrderId, setLineCostsByOrderId] = useState<Record<string, Cents[]>>({})
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
@@ -155,9 +165,10 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
 
     async function load() {
       setLoading(true)
-      const [ordersSnap, buyersSnap] = await Promise.all([
+      const [ordersSnap, buyersSnap, lineCostsSnap] = await Promise.all([
         getDocs(query(collection(db, 'salesOrders'), orderBy('createdAt', 'desc'))),
         getDocs(collection(db, 'buyers')),
+        showCost ? getDocs(collection(db, 'salesOrderLineCosts')) : Promise.resolve(null),
       ])
       if (!cancelled) {
         setOrders(ordersSnap.docs.map((d) => d.data() as SalesOrder))
@@ -166,6 +177,11 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
           byId[d.id] = d.data() as Buyer
         })
         setBuyersById(byId)
+        setLineCostsByOrderId(
+          Object.fromEntries(
+            (lineCostsSnap?.docs ?? []).map((d) => [d.id, (d.data() as SalesOrderLineCosts).lineCosts]),
+          ),
+        )
         setLoading(false)
       }
     }
@@ -174,7 +190,7 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
     return () => {
       cancelled = true
     }
-  }, [refreshKey])
+  }, [refreshKey, showCost])
 
   if (reprintReceipt) {
     return <Receipt receipt={reprintReceipt} onNewSale={() => setReprintReceipt(null)} closeLabel="Close" />
@@ -189,9 +205,11 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
             <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
               Refresh
             </button>
-            <button onClick={onCreate} className="btn-primary btn-sm">
-              New order
-            </button>
+            {canCreateOrReturn && (
+              <button onClick={onCreate} className="btn-primary btn-sm">
+                New order
+              </button>
+            )}
           </>
         }
       />
@@ -205,7 +223,16 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
           Loading…
         </div>
       ) : orders.length === 0 ? (
-        <EmptyState message="No orders yet." action={<button onClick={onCreate} className="btn-primary btn-sm">New order</button>} />
+        <EmptyState
+          message="No orders yet."
+          action={
+            canCreateOrReturn ? (
+              <button onClick={onCreate} className="btn-primary btn-sm">
+                New order
+              </button>
+            ) : undefined
+          }
+        />
       ) : (
         <>
           {/* Phone: stacked cards */}
@@ -224,10 +251,14 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                     <span className="text-muted">Total</span>
                     <Money amount={order.total} size="sm" />
                   </div>
-                  <div className="data-card-row">
-                    <span className="text-muted">Margin</span>
-                    <Money amount={margin(order)} size="sm" />
-                  </div>
+                  {showCost && (
+                    <div className="data-card-row">
+                      <span className="text-muted">Margin</span>
+                      {margin(order, lineCostsByOrderId[order.orderId]) != null && (
+                        <Money amount={margin(order, lineCostsByOrderId[order.orderId])!} size="sm" />
+                      )}
+                    </div>
+                  )}
                   <div className="data-card-row">
                     <span className="text-muted">Payment</span>
                     <span>{order.paymentMethod ?? '—'}</span>
@@ -254,9 +285,11 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                   )}
                   {order.status !== 'quoted' && order.status !== 'cancelled' && (
                     <>
-                      <button type="button" onClick={() => onReturn(order)} className="btn-secondary btn-sm">
-                        Process return
-                      </button>
+                      {canCreateOrReturn && (
+                        <button type="button" onClick={() => onReturn(order)} className="btn-secondary btn-sm">
+                          Process return
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={downloadingId === order.orderId}
@@ -319,7 +352,7 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                   <th>Payment</th>
                   <th>Tax</th>
                   <th>Total</th>
-                  <th>Margin</th>
+                  {showCost && <th>Margin</th>}
                   <th></th>
                 </tr>
               </thead>
@@ -354,9 +387,13 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                       <td>
                         <Money amount={order.total} size="md" />
                       </td>
-                      <td>
-                        <Money amount={margin(order)} size="md" />
-                      </td>
+                      {showCost && (
+                        <td>
+                          {margin(order, lineCostsByOrderId[order.orderId]) != null && (
+                              <Money amount={margin(order, lineCostsByOrderId[order.orderId])!} size="md" />
+                            )}
+                        </td>
+                      )}
                       <td>
                         {order.status === 'quoted' && (
                           <button
@@ -370,9 +407,11 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                         )}
                         {order.status !== 'quoted' && order.status !== 'cancelled' && (
                           <div className="flex items-center justify-end gap-1">
-                            <button type="button" onClick={() => onReturn(order)} className="btn-secondary btn-sm">
-                              Process return
-                            </button>
+                            {canCreateOrReturn && (
+                              <button type="button" onClick={() => onReturn(order)} className="btn-secondary btn-sm">
+                                Process return
+                              </button>
+                            )}
                             <OverflowMenu
                               items={[
                                 {
@@ -405,7 +444,7 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                     </tr>
                     {costsOrderId === order.orderId && (
                       <tr key={`${order.orderId}-costs`}>
-                        <td colSpan={10}>
+                        <td colSpan={showCost ? 10 : 9}>
                           <OrderCostsPanel
                             costs={costsByOrder[order.orderId] ?? []}
                             costType={costType}

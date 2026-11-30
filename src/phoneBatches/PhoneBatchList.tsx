@@ -5,15 +5,17 @@ import PageHeader from '../components/PageHeader'
 import Money, { formatMoney } from '../components/Money'
 import EmptyState from '../components/EmptyState'
 import { formatDate, modelLabel } from '../lib/labels'
-import type { Donor, PhoneBatch } from '../types'
+import type { Cents, Donor, DonorCosts, PhoneBatch, PhoneBatchCosts } from '../types'
 
 export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
   const [batches, setBatches] = useState<PhoneBatch[]>([])
+  const [costsByBatchId, setCostsByBatchId] = useState<Record<string, PhoneBatchCosts>>({})
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
 
   const [expandedBatchId, setExpandedBatchId] = useState<string | null>(null)
   const [phonesByBatch, setPhonesByBatch] = useState<Record<string, Donor[]>>({})
+  const [donorCostsByDonorId, setDonorCostsByDonorId] = useState<Record<string, DonorCosts>>({})
   const [loadingPhones, setLoadingPhones] = useState(false)
 
   useEffect(() => {
@@ -21,9 +23,15 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
 
     async function load() {
       setLoading(true)
-      const snap = await getDocs(query(collection(db, 'phoneBatches'), orderBy('createdAt', 'desc')))
+      const [snap, costsSnap, donorCostsSnap] = await Promise.all([
+        getDocs(query(collection(db, 'phoneBatches'), orderBy('createdAt', 'desc'))),
+        getDocs(collection(db, 'phoneBatchCosts')),
+        getDocs(collection(db, 'donorCosts')),
+      ])
       if (!cancelled) {
         setBatches(snap.docs.map((d) => d.data() as PhoneBatch))
+        setCostsByBatchId(Object.fromEntries(costsSnap.docs.map((d) => [d.id, d.data() as PhoneBatchCosts])))
+        setDonorCostsByDonorId(Object.fromEntries(donorCostsSnap.docs.map((d) => [d.id, d.data() as DonorCosts])))
         setLoading(false)
       }
     }
@@ -92,10 +100,12 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
                   </div>
                   <div className="text-muted text-sm">
                     {batch.phoneCount} {batch.phoneCount === 1 ? 'phone' : 'phones'}
-                    {batch.currency === 'USD' && ` · ${formatMoney(batch.totalPaid)} USD @ ${batch.fxRate}`}
+                    {batch.currency === 'USD' &&
+                      costsByBatchId[batch.batchId] &&
+                      ` · ${formatMoney(costsByBatchId[batch.batchId].totalPaid)} USD @ ${costsByBatchId[batch.batchId].fxRate}`}
                   </div>
                 </div>
-                <Money amount={batch.totalCAD} size="md" />
+                <Money amount={costsByBatchId[batch.batchId]?.totalCAD ?? (0 as Cents)} size="md" />
               </button>
 
               {expandedBatchId === batch.batchId && (
@@ -114,7 +124,7 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
                             {donor.imei || donor.imeiBlankReason} · Grade {donor.condition}
                           </span>
                         </span>
-                        <Money amount={donor.purchaseCost} size="sm" />
+                        <Money amount={donorCostsByDonorId[donor.id]?.purchaseCost ?? (0 as Cents)} size="sm" />
                       </div>
                     ))
                   )}

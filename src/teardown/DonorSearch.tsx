@@ -4,10 +4,14 @@ import { db } from '../firebase'
 import PageHeader from '../components/PageHeader'
 import Money from '../components/Money'
 import { modelLabel } from '../lib/labels'
-import type { Donor } from '../types'
+import type { Cents, Donor, DonorCosts } from '../types'
+import { isAtLeast, useAuth } from '../AuthContext'
 
 export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => void }) {
+  const { role } = useAuth()
+  const showCost = isAtLeast(role, 'manager')
   const [donors, setDonors] = useState<Donor[]>([])
+  const [costsByDonorId, setCostsByDonorId] = useState<Record<string, DonorCosts>>({})
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
 
@@ -16,9 +20,15 @@ export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => 
 
     async function load() {
       setLoading(true)
-      const snap = await getDocs(query(collection(db, 'donors'), where('status', '==', 'intact')))
+      const [snap, costsSnap] = await Promise.all([
+        getDocs(query(collection(db, 'donors'), where('status', '==', 'intact'))),
+        showCost ? getDocs(collection(db, 'donorCosts')) : Promise.resolve(null),
+      ])
       if (!cancelled) {
         setDonors(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Donor))
+        setCostsByDonorId(
+          costsSnap ? Object.fromEntries(costsSnap.docs.map((d) => [d.id, d.data() as DonorCosts])) : {},
+        )
         setLoading(false)
       }
     }
@@ -27,7 +37,7 @@ export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [showCost])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -67,7 +77,7 @@ export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => 
             >
               <div className="flex items-center justify-between">
                 <span className="text-lg font-semibold">{modelLabel(donor.model)}</span>
-                <Money amount={donor.purchaseCost} size="lg" />
+                {showCost && <Money amount={costsByDonorId[donor.id]?.purchaseCost ?? (0 as Cents)} size="lg" />}
               </div>
               <div className="text-muted mt-1">{donor.imei || `IMEI blank — ${donor.imeiBlankReason}`}</div>
               <div className="text-muted">Condition {donor.condition}</div>

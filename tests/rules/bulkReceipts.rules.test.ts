@@ -58,12 +58,30 @@ describe('bulkReceipts rules', () => {
     await assertFails(getDoc(doc(db, `bulkReceipts/${RECEIPT_ID}`)))
   })
 
-  it('allows a read from an authenticated staff client', async () => {
+  it('denies a read from a staff client — bulk receiving is manager+ only (docs/SCHEMA.md §22)', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `bulkReceipts/${RECEIPT_ID}`), RECEIPT_DOC)
+    })
+
+    const db = testEnv.authenticatedContext('staff1', { role: 'staff' }).firestore()
+    await assertFails(getDoc(doc(db, `bulkReceipts/${RECEIPT_ID}`)))
+  })
+
+  it('denies a read from a legacy staff:true client (no role claim)', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), `bulkReceipts/${RECEIPT_ID}`), RECEIPT_DOC)
     })
 
     const db = testEnv.authenticatedContext('staff1', { staff: true }).firestore()
+    await assertFails(getDoc(doc(db, `bulkReceipts/${RECEIPT_ID}`)))
+  })
+
+  it('allows a read from an authenticated manager client', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `bulkReceipts/${RECEIPT_ID}`), RECEIPT_DOC)
+    })
+
+    const db = testEnv.authenticatedContext('manager1', { role: 'manager' }).firestore()
     await assertSucceeds(getDoc(doc(db, `bulkReceipts/${RECEIPT_ID}`)))
   })
 
