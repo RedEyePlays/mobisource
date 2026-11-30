@@ -1,5 +1,5 @@
 import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
-import type { TeardownProfile, TeardownProfileGrade } from './types.js'
+import type { Sku, TeardownProfile, TeardownProfileGrade } from './types.js'
 
 const GRADES: readonly TeardownProfileGrade[] = ['AB', 'CD']
 // Same convention as generateSkuCode.ts's model pattern — profileId is
@@ -40,6 +40,18 @@ async function validateExpectedParts(db: Firestore, parts: unknown): Promise<str
   const missing = skuSnaps.filter((snap) => !snap.exists).map((snap) => snap.id)
   if (missing.length > 0) {
     throw new Error(`Unknown skuCode(s): ${missing.join(', ')}`)
+  }
+
+  // docs/SCHEMA.md §1/§21 — an accessory is never torn down, so it must
+  // never land in a teardown profile's expectedParts. Caught here, at the
+  // one place a profile is written, rather than later inside
+  // teardownDonor.ts's own transaction, where the failure would surface
+  // mid-teardown instead of at profile-setup time.
+  const accessoryCodes = skuSnaps
+    .filter((snap) => ((snap.data() as Sku).kind ?? 'part') === 'accessory')
+    .map((snap) => snap.id)
+  if (accessoryCodes.length > 0) {
+    throw new Error(`Accessory SKU(s) can't be a teardown profile's expected part: ${accessoryCodes.join(', ')}`)
   }
 
   return normalized

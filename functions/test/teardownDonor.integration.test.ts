@@ -218,6 +218,44 @@ describe('teardownDonor', () => {
     expect(bumperItem.allocatedCost).toBeGreaterThan(0)
   })
 
+  it('rejects an accessory SKU submitted as teardown output, with no writes', async () => {
+    await seedCatalog()
+    const CABLE = 'MS-ACC-CABL-NEXOM-USBC1M'
+    await db.collection('skus').doc(CABLE).set({
+      skuCode: CABLE,
+      kind: 'accessory',
+      skuNumber: 10001,
+      brand: 'NEXOM',
+      displayName: 'USB-C cable, 1m',
+      category: 'CABL',
+      variant: 'USBC1M',
+      barcode: null,
+      trackingMode: 'bulk',
+      listPriceRetail: 1500,
+      listPriceTier1: 1400,
+      listPriceTier2: 1300,
+      listPriceTier3: 1200,
+      active: true,
+      quickAdd: false,
+    })
+    await seedIntactDonor('donor-acc')
+
+    await expect(
+      teardownDonor(db, {
+        donorId: 'donor-acc',
+        parts: [
+          { skuCode: SCRN, outcome: 'sellable' },
+          { skuCode: CABLE, outcome: 'sellable' },
+        ],
+      }),
+    ).rejects.toThrow(/accessory SKU/)
+
+    expect(await countDocs('stockItems')).toBe(0)
+    expect(await countDocs('teardowns')).toBe(0)
+    const donor = (await db.collection('donors').doc('donor-acc').get()).data()!
+    expect(donor.status).toBe('intact')
+  })
+
   it('rejects a submitted skuCode with no matching SKU in the catalog, with no writes', async () => {
     await seedCatalog()
     await seedIntactDonor('donor5')
