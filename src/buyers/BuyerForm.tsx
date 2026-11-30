@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
+import PageHeader from '../components/PageHeader'
 import type { Buyer, BuyerTaxStatus, BuyerTerms, BuyerTier, BuyerType } from '../types'
 
 const TYPES: readonly BuyerType[] = ['repairShop', 'broker', 'exporter', 'retail']
@@ -75,73 +76,79 @@ export default function BuyerForm({ buyer, onDone }: { buyer: Buyer | null; onDo
 
   return (
     <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
-      <h2 className="page-title mb-4">{isEdit ? `Edit ${buyer!.name}` : 'New buyer'}</h2>
+      <PageHeader title={isEdit ? `Edit ${buyer!.name}` : 'New buyer'} />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <label className="field">
-          Name
-          <input {...field('name')} className="input" required />
-        </label>
+        <div className="card flex flex-col gap-4 p-4">
+          <p className="eyebrow">Identity</p>
+          <label className="field">
+            Name
+            <input {...field('name')} className="input" required />
+          </label>
 
-        <label className="field">
-          Type
-          <select {...field('type')} className="select">
-            {TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className="field">
+            Type
+            <select {...field('type')} className="select">
+              {TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="field">
-          Tier
-          <select {...field('tier')} className="select">
-            {TIERS.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className="field">
+            Contact email
+            <input {...field('email')} type="email" className="input" />
+          </label>
+        </div>
 
-        <label className="field">
-          Terms
-          <select {...field('terms')} className="select">
-            {TERMS.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="card flex flex-col gap-4 p-4">
+          <p className="eyebrow">Pricing &amp; tax</p>
+          <label className="field">
+            Tier
+            <select {...field('tier')} className="select">
+              {TIERS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="field">
-          Contact email
-          <input {...field('email')} type="email" className="input" />
-        </label>
+          <label className="field">
+            Terms
+            <select {...field('terms')} className="select">
+              {TERMS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="field">
-          Tax status
-          <select {...field('taxStatus')} className="select">
-            {TAX_STATUSES.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className="field">
+            Tax status
+            <select {...field('taxStatus')} className="select">
+              {TAX_STATUSES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className="field">
-          Country (ISO code)
-          <input
-            value={form.country}
-            onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase() }))}
-            className="input font-mono"
-            maxLength={2}
-            placeholder="CA"
-            required
-          />
-        </label>
+          <label className="field">
+            Country (ISO code)
+            <input
+              value={form.country}
+              onChange={(e) => setForm((f) => ({ ...f, country: e.target.value.toUpperCase() }))}
+              className="input font-mono"
+              maxLength={2}
+              placeholder="CA"
+              required
+            />
+          </label>
+        </div>
 
         {error && <p className="banner-danger">{error}</p>}
 

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
+import PageHeader from '../components/PageHeader'
 import type { Supplier } from '../types'
 
 interface SupplierFormState {
@@ -69,32 +70,38 @@ export default function SupplierForm({ supplier, onDone }: { supplier: Supplier 
 
   return (
     <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
-      <h2 className="page-title mb-4">{isEdit ? `Edit ${supplier!.name}` : 'New supplier'}</h2>
+      <PageHeader title={isEdit ? `Edit ${supplier!.name}` : 'New supplier'} />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <label className="field">
-          Name
-          <input {...field('name')} className="input" required />
-        </label>
+        <div className="card flex flex-col gap-4 p-4">
+          <p className="eyebrow">Identity</p>
+          <label className="field">
+            Name
+            <input {...field('name')} className="input" required />
+          </label>
 
-        <label className="field">
-          Country
-          <input {...field('country')} className="input" required />
-        </label>
+          <label className="field">
+            Country
+            <input {...field('country')} className="input" required />
+          </label>
+        </div>
 
-        <label className="field">
-          Phone
-          <input {...field('phone')} type="tel" className="input" />
-        </label>
+        <div className="card flex flex-col gap-4 p-4">
+          <p className="eyebrow">Contact</p>
+          <label className="field">
+            Phone
+            <input {...field('phone')} type="tel" className="input" />
+          </label>
 
-        <label className="field">
-          Email
-          <input {...field('email')} type="email" className="input" />
-        </label>
+          <label className="field">
+            Email
+            <input {...field('email')} type="email" className="input" />
+          </label>
 
-        <label className="field">
-          Notes
-          <textarea {...field('notes')} className="input" rows={3} />
-        </label>
+          <label className="field">
+            Notes
+            <textarea {...field('notes')} className="input" rows={3} />
+          </label>
+        </div>
 
         {isEdit && (
           <label className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300">
