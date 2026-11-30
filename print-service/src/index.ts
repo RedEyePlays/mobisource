@@ -1,7 +1,7 @@
 import http from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { bulkLabelZpl, harvestedLabelZpl } from './zpl.js'
-import type { BulkLabelFields, HarvestedLabelFields } from './zpl.js'
+import { harvestedLabelZpl, skuLabelZpl } from './zpl.js'
+import type { Dpi, HarvestedLabelFields, SkuLabelFields } from './zpl.js'
 import { printerConfig, sendToPrinter } from './printer.js'
 
 const PORT = Number(process.env.PRINT_SERVICE_PORT ?? 9100)
@@ -30,27 +30,40 @@ function parseHarvestedFields(fields: Record<string, unknown>): HarvestedLabelFi
   return { itemId, skuCode, grade, model }
 }
 
-function parseBulkFields(fields: Record<string, unknown>): BulkLabelFields {
-  const { skuCode, skuNumber, model, grade, partType, brand, displayName } = fields
+function parseSkuFields(fields: Record<string, unknown>): SkuLabelFields {
+  const { skuCode, skuNumber, name, priceCents, showPrice, printDateLabel } = fields
   if (!isNonEmptyString(skuCode)) throw new Error('fields.skuCode is required.')
   if (typeof skuNumber !== 'number' || !Number.isInteger(skuNumber)) {
     throw new Error('fields.skuNumber is required and must be an integer.')
   }
-  const isPart = model != null
-  if (isPart) {
-    if (!isNonEmptyString(model)) throw new Error('fields.model is required.')
-    if (!isNonEmptyString(grade)) throw new Error('fields.grade is required.')
-    if (!isNonEmptyString(partType)) throw new Error('fields.partType is required.')
-    return { skuCode, skuNumber, model, grade, partType }
+  if (!isNonEmptyString(name)) throw new Error('fields.name is required.')
+
+  const result: SkuLabelFields = { skuCode, skuNumber, name }
+  if (showPrice === true) {
+    if (typeof priceCents !== 'number' || !Number.isFinite(priceCents)) {
+      throw new Error('fields.priceCents is required and must be a number when showPrice is true.')
+    }
+    result.showPrice = true
+    result.priceCents = priceCents
+    if (printDateLabel != null) {
+      if (!isNonEmptyString(printDateLabel)) throw new Error('fields.printDateLabel must be a non-empty string.')
+      result.printDateLabel = printDateLabel
+    }
   }
-  if (!isNonEmptyString(brand)) throw new Error('fields.brand is required for an accessory label.')
-  if (!isNonEmptyString(displayName)) throw new Error('fields.displayName is required for an accessory label.')
-  return { skuCode, skuNumber, brand, displayName }
+  return result
+}
+
+function parseDpi(value: unknown): Dpi {
+  if (value == null) return 203
+  const dpi = Number(value)
+  if (dpi !== 203 && dpi !== 300) throw new Error('dpi must be 203 or 300.')
+  return dpi
 }
 
 interface PrintRequestBody {
   template?: unknown
   copies?: unknown
+  dpi?: unknown
   fields?: unknown
 }
 
@@ -68,6 +81,7 @@ async function handlePrint(req: IncomingMessage, res: ServerResponse): Promise<v
     if (!Number.isInteger(copies) || copies < 1) {
       throw new Error('copies must be a positive integer.')
     }
+    const dpi = parseDpi(body.dpi)
     if (!body.fields || typeof body.fields !== 'object') {
       throw new Error('fields is required.')
     }
@@ -75,11 +89,11 @@ async function handlePrint(req: IncomingMessage, res: ServerResponse): Promise<v
 
     let zpl: string
     if (body.template === 'harvested') {
-      zpl = harvestedLabelZpl(parseHarvestedFields(fields), copies)
-    } else if (body.template === 'bulk') {
-      zpl = bulkLabelZpl(parseBulkFields(fields), copies)
+      zpl = harvestedLabelZpl(parseHarvestedFields(fields), copies, dpi)
+    } else if (body.template === 'sku') {
+      zpl = skuLabelZpl(parseSkuFields(fields), copies, dpi)
     } else {
-      throw new Error(`template must be "harvested" or "bulk", got: ${JSON.stringify(body.template)}`)
+      throw new Error(`template must be "harvested" or "sku", got: ${JSON.stringify(body.template)}`)
     }
 
     await sendToPrinter(zpl)

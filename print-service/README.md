@@ -12,19 +12,30 @@ LAN address, if the app is served from elsewhere on the same network).
   encodes the `itemId` (the Firestore doc ID) — the only thing that uniquely
   identifies that physical part. Human-readable model, SKU code, and grade
   alongside it.
-- **`bulk`** — one SKU-level label, the same on every unit of a batch. QR
-  encodes the `skuCode` instead, since bulk stock has no per-unit identity
-  (docs/SCHEMA.md §2). Printed N times per bulk-receiving line via the ZPL
-  `^PQ` (print quantity) command, not by resending the job N times.
+- **`sku`** — one SKU-level shelf/bin label, for *any* SKU (part or
+  accessory, bulk or serialized tracking mode). QR encodes the `skuCode`
+  instead, since this label has no per-unit identity (docs/SCHEMA.md §2) —
+  for a bulk SKU that's because bulk stock itself has none; for a
+  serialized SKU it's a bin label, and scanning it at checkout opens the
+  unit picker rather than resolving one specific physical unit (see
+  `src/pos/lookup.ts`/`PosScreen.tsx`). Printed N times via the ZPL `^PQ`
+  (print quantity) command, not by resending the job N times. The SKU
+  number and skuCode QR are always printed; the retail price (plus the
+  print date beside it, so a stale price sticker is obvious) is optional
+  per print job — the frontend defaults it on for an accessory, off for a
+  part (`src/skus/SkuList.tsx`/`SkuForm.tsx`).
 
-Both are 2" x 1" direct thermal labels, generated for 203 dpi (the ZD421's
-default resolution — see "300 dpi printers" below if the unit's is the
-higher-density variant).
+Both are 2" x 1" direct thermal labels, generated for 203 dpi by default
+(the ZD421's default resolution) or 300 dpi, if the unit's is the
+higher-density variant — every coordinate and font size scales by the
+`dpi/203` ratio (see "HTTP contract" below, and `labelLayoutForDpi` in
+`src/zpl.ts`).
 
 See `docs/labels/` at the repo root for rendered previews of both label
-layouts (`harvested-label-preview.svg`, `bulk-label-preview.svg`) and the
-exact example ZPL each one printed from (`*-label-example.zpl`) — check
-those before burning a roll on a new layout change.
+layouts (`harvested-label-preview.svg`, `sku-label-preview.svg`, both at
+203dpi) and the exact example ZPL each one printed from
+(`*-label-example.zpl`) — check those before burning a roll on a new
+layout change.
 
 ## Running it
 
@@ -95,11 +106,14 @@ a machine that isn't the bench PC.
 
 ```jsonc
 {
-  "template": "harvested" | "bulk",
+  "template": "harvested" | "sku",
   "copies": 1,        // optional, defaults to 1 — the ZPL ^PQ count
+  "dpi": 203,          // optional, defaults to 203 — must be 203 or 300
   "fields": {
     // harvested: { itemId, skuCode, grade, model }
-    // bulk:      { skuCode, model, grade, partType }
+    // sku:       { skuCode, skuNumber, name, priceCents?, showPrice?, printDateLabel? }
+    //            priceCents/printDateLabel are only used (and priceCents
+    //            is required) when showPrice is true.
   }
 }
 ```
@@ -118,9 +132,9 @@ npm run render-previews
 ```
 
 Regenerates `docs/labels/*.svg` and the example `.zpl` files, from the same
-`LABEL_LAYOUT` constants and `harvestedLabelZpl`/`bulkLabelZpl` functions
-the real print jobs use (`src/zpl.ts`) — so the preview can't silently
-drift from what actually prints.
+`LABEL_LAYOUT` constants and `harvestedLabelZpl`/`skuLabelZpl` functions
+the real print jobs use (`src/zpl.ts`), always at 203dpi — so the preview
+can't silently drift from what actually prints.
 
 The previews are SVG, not PNG. There's no printer here to render the real
 ZPL through, so the preview draws its own QR code (via the `qrcode`

@@ -3,8 +3,25 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
 import PageHeader from '../components/PageHeader'
-import { partTypeLabel, accessoryCategoryLabel, gradeLabel, skuLabel } from '../lib/labels'
-import type { AccessoryCategory, Grade, PartType, Sku, SkuKind, Source, TrackingMode } from '../types'
+import { partTypeLabel, accessoryCategoryLabel, formatDate, gradeLabel, skuLabel } from '../lib/labels'
+import { defaultShowPrice, printBulkLabels } from '../printing/printClient'
+import { cents } from '../types'
+import type { AccessoryCategory, Cents, Grade, PartType, Sku, SkuKind, Source, TrackingMode } from '../types'
+
+/** Just enough of the saved SKU to build its label — assembled from the
+ * form/callable-result rather than refetched from Firestore, since every
+ * field it needs is already in hand at save time. */
+interface SavedSkuForLabel {
+  skuCode: string
+  skuNumber: number
+  kind: SkuKind
+  model?: string
+  partType?: PartType
+  grade?: Grade
+  brand?: string
+  displayName?: string
+  listPriceRetail: Cents
+}
 
 // Mirrors functions/src/lib/generateSkuCode.ts / generateAccessorySkuCode.ts's
 // enums (docs/SCHEMA.md §1). Not imported directly — the frontend bundle
@@ -23,8 +40,8 @@ function centsToDollarsString(cents: number | undefined) {
   return cents == null ? '' : (cents / 100).toFixed(2)
 }
 
-function dollarsStringToCents(value: string) {
-  return Math.round(Number(value) * 100)
+function dollarsStringToCents(value: string): Cents {
+  return cents(Math.round(Number(value) * 100))
 }
 
 interface SkuFormState {
@@ -78,6 +95,16 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
+  // Set right after a successful save (create or edit) — holds just
+  // enough of the saved SKU to offer a "Print label" action without a
+  // refetch. Clearing it (onDone/Cancel-after-save) is the only way back
+  // to a blank form state.
+  const [savedSku, setSavedSku] = useState<SavedSkuForLabel | null>(null)
+  const [printShowPrice, setPrintShowPrice] = useState(false)
+  const [printCopies, setPrintCopies] = useState('1')
+  const [printing, setPrinting] = useState(false)
+  const [printStatus, setPrintStatus] = useState<'ok' | 'error' | null>(null)
+
   const isAccessory = form.kind === 'accessory'
 
   function field<K extends keyof SkuFormState>(name: K) {
@@ -114,9 +141,20 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
           updates.barcode = form.barcode.trim() || null
         }
         await updateSku(updates)
+        setSavedSku({
+          skuCode: sku.skuCode,
+          skuNumber: sku.skuNumber,
+          kind: sku.kind ?? 'part',
+          model: sku.model,
+          partType: sku.partType,
+          grade: sku.grade,
+          brand: sku.brand,
+          displayName: isAccessory ? form.displayName : sku.displayName,
+          listPriceRetail: pricing.listPriceRetail,
+        })
       } else {
-        const createSku = httpsCallable(functions, 'createSku')
-        await createSku({
+        const createSku = httpsCallable<unknown, { skuCode: string; skuNumber: number }>(functions, 'createSku')
+        const result = await createSku({
           kind: form.kind,
           trackingMode: form.trackingMode,
           quickAdd: form.quickAdd,
@@ -137,12 +175,49 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
                 expectedResale: dollarsStringToCents(form.expectedResale),
               }),
         })
+        setSavedSku({
+          skuCode: result.data.skuCode,
+          skuNumber: result.data.skuNumber,
+          kind: form.kind,
+          model: isAccessory ? undefined : form.model,
+          partType: isAccessory ? undefined : form.partType,
+          grade: isAccessory ? undefined : form.grade,
+          brand: isAccessory ? form.brand : undefined,
+          displayName: isAccessory ? form.displayName : undefined,
+          listPriceRetail: pricing.listPriceRetail,
+        })
       }
-      onDone()
+      setPrintShowPrice(defaultShowPrice(form.kind))
+      setPrintStatus(null)
     } catch (err) {
       setError((err as Error).message)
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  async function handlePrintSaved() {
+    if (!savedSku) return
+    const copies = Math.max(1, Math.round(Number(printCopies || '1')))
+    setPrinting(true)
+    setPrintStatus(null)
+    try {
+      await printBulkLabels(
+        {
+          skuCode: savedSku.skuCode,
+          skuNumber: savedSku.skuNumber,
+          name: skuLabel(savedSku),
+          ...(printShowPrice
+            ? { showPrice: true, priceCents: savedSku.listPriceRetail, printDateLabel: formatDate(new Date()) }
+            : {}),
+        },
+        copies,
+      )
+      setPrintStatus('ok')
+    } catch {
+      setPrintStatus('error')
+    } finally {
+      setPrinting(false)
     }
   }
 
@@ -315,13 +390,54 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
 
         {error && <p className="banner-danger">{error}</p>}
 
+        {savedSku && (
+          <div className="card flex flex-col gap-3 p-4">
+            <p className="eyebrow">Saved — #{savedSku.skuNumber} · {savedSku.skuCode}</p>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={printShowPrice}
+                onChange={(e) => setPrintShowPrice(e.target.checked)}
+                className="checkbox"
+              />
+              Show price on the label
+            </label>
+            <label className="field">
+              Copies
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={printCopies}
+                onChange={(e) => setPrintCopies(e.target.value)}
+                className="input"
+              />
+            </label>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={handlePrintSaved} disabled={printing} className="btn-secondary btn-sm">
+                {printing ? 'Printing…' : 'Print label'}
+              </button>
+              {printStatus === 'ok' && <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>}
+              {printStatus === 'error' && <span className="text-danger text-xs">Failed to print</span>}
+            </div>
+          </div>
+        )}
+
         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <button type="submit" disabled={submitting} className="btn-primary sm:flex-1">
-            Save
-          </button>
-          <button type="button" onClick={onDone} className="btn-secondary sm:flex-1">
-            Cancel
-          </button>
+          {!savedSku ? (
+            <>
+              <button type="submit" disabled={submitting} className="btn-primary sm:flex-1">
+                Save
+              </button>
+              <button type="button" onClick={onDone} className="btn-secondary sm:flex-1">
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={onDone} className="btn-primary sm:flex-1">
+              Done
+            </button>
+          )}
         </div>
       </form>
     </div>

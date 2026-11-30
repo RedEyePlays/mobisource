@@ -6,6 +6,7 @@ import { db, functions } from '../firebase'
 import { supplierSkuMapId } from './supplierSkuMapId'
 import { printBulkLabels } from '../printing/printClient'
 import PageHeader from '../components/PageHeader'
+import { skuLabel } from '../lib/labels'
 import type { PurchaseCurrency, Sku, SupplierSkuMap } from '../types'
 
 const CURRENCIES: readonly PurchaseCurrency[] = ['CAD', 'USD']
@@ -107,9 +108,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
         const sku = skuByCode.get(line.skuCode)
         if (!sku) return Promise.reject(new Error(`SKU ${line.skuCode} not found for printing.`))
         return printBulkLabels(
-          (sku.kind ?? 'part') === 'accessory'
-            ? { skuCode: sku.skuCode, skuNumber: sku.skuNumber, brand: sku.brand, displayName: sku.displayName }
-            : { skuCode: sku.skuCode, skuNumber: sku.skuNumber, model: sku.model, grade: sku.grade, partType: sku.partType },
+          { skuCode: sku.skuCode, skuNumber: sku.skuNumber, name: skuLabel(sku) },
           Number(line.qty),
         )
       }),

@@ -16,6 +16,7 @@ import { closeDay } from './dailyClose.js'
 import { recordExpense } from './expenses.js'
 import { migrateCostSplit } from './migration.js'
 import { setUserRole, disableUser, createUserWithRole, listUsersWithRoles } from './users.js'
+import { updateBusinessConfig, addTaxRate, updateSalesConfig } from './config.js'
 
 // A minimal fake — just enough shape for CallableFunction.run() (the
 // official unit-test entry point firebase-functions v2 provides, see
@@ -76,6 +77,9 @@ const CASES: Case[] = [
   { name: 'disableUser', fn: disableUser, minimum: 'owner' },
   { name: 'createUserWithRole', fn: createUserWithRole, minimum: 'owner' },
   { name: 'listUsersWithRoles', fn: listUsersWithRoles, minimum: 'owner' },
+  { name: 'updateBusinessConfig', fn: updateBusinessConfig, minimum: 'owner' },
+  { name: 'addTaxRate', fn: addTaxRate, minimum: 'owner' },
+  { name: 'updateSalesConfig', fn: updateSalesConfig, minimum: 'owner' },
 ]
 
 describe('every callable rejects a caller below its minimum role', () => {

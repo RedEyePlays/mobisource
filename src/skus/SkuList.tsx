@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { collection, doc, getCountFromServer, getDoc, getDocs, orderBy, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
-import { printBulkLabels } from '../printing/printClient'
+import { defaultShowPrice, printBulkLabels } from '../printing/printClient'
+import type { SkuLabelFields } from '../printing/printClient'
 import PageHeader from '../components/PageHeader'
 import Toolbar from '../components/Toolbar'
 import Money from '../components/Money'
@@ -10,8 +11,9 @@ import DataList from '../components/DataList'
 import type { DataListColumn } from '../components/DataList'
 import { ActiveBadge } from '../components/StatusBadge'
 import OverflowMenu from '../components/OverflowMenu'
-import { accessoryCategoryLabel, skuKindLabel, skuLabel } from '../lib/labels'
+import { accessoryCategoryLabel, formatDate, skuKindLabel, skuLabel } from '../lib/labels'
 import { unnumberedSkuBannerText, unnumberedSkuCount } from './unnumberedSkus'
+import { isAtLeast, useAuth } from '../AuthContext'
 import type { AccessoryCategory, Sku, SkuKind } from '../types'
 
 const PAGE_SIZE = 50
@@ -30,6 +32,11 @@ function matchesSearch(sku: Sku, q: string): boolean {
 }
 
 export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; onEdit: (sku: Sku) => void }) {
+  const { role } = useAuth()
+  // Browse/search/print stays staff+; create, edit and deactivate (all
+  // SkuForm/deactivateSku entry points) are manager+ per docs/SCHEMA.md §22.
+  const canEdit = isAtLeast(role, 'manager')
+
   // Loaded once into memory (docs/SCHEMA.md §1: "a few thousand SKUs" is a
   // few hundred KB of small docs, trivial to hold and filter client-side —
   // what has to stay cheap is the DOM, not the fetch). Search/filter run
@@ -49,8 +56,14 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
   const [stockBySkuCode, setStockBySkuCode] = useState<Record<string, number | null>>({})
 
   const [printCopies, setPrintCopies] = useState<Record<string, string>>({})
+  const [printShowPrice, setPrintShowPrice] = useState<Record<string, boolean>>({})
   const [printingCode, setPrintingCode] = useState<string | null>(null)
   const [printStatus, setPrintStatus] = useState<Record<string, 'ok' | 'error' | undefined>>({})
+
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [bulkCopies, setBulkCopies] = useState('1')
+  const [bulkPrinting, setBulkPrinting] = useState(false)
+  const [bulkPrintStatus, setBulkPrintStatus] = useState<'ok' | 'error' | null>(null)
 
   const [assigningNumbers, setAssigningNumbers] = useState(false)
   const [assignedMessage, setAssignedMessage] = useState('')
@@ -161,17 +174,24 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
     }
   }
 
+  function labelFieldsFor(sku: Sku): SkuLabelFields {
+    const showPrice = printShowPrice[sku.skuCode] ?? defaultShowPrice(sku.kind)
+    return {
+      skuCode: sku.skuCode,
+      skuNumber: sku.skuNumber,
+      name: skuLabel(sku),
+      ...(showPrice
+        ? { showPrice: true, priceCents: sku.listPriceRetail, printDateLabel: formatDate(new Date()) }
+        : {}),
+    }
+  }
+
   async function handlePrint(sku: Sku) {
     const copies = Math.max(1, Math.round(Number(printCopies[sku.skuCode] || '1')))
     setPrintingCode(sku.skuCode)
     setPrintStatus((s) => ({ ...s, [sku.skuCode]: undefined }))
     try {
-      await printBulkLabels(
-        (sku.kind ?? 'part') === 'accessory'
-          ? { skuCode: sku.skuCode, skuNumber: sku.skuNumber, brand: sku.brand, displayName: sku.displayName }
-          : { skuCode: sku.skuCode, skuNumber: sku.skuNumber, model: sku.model, grade: sku.grade, partType: sku.partType },
-        copies,
-      )
+      await printBulkLabels(labelFieldsFor(sku), copies)
       setPrintStatus((s) => ({ ...s, [sku.skuCode]: 'ok' }))
     } catch {
       setPrintStatus((s) => ({ ...s, [sku.skuCode]: 'error' }))
@@ -180,7 +200,64 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
     }
   }
 
+  function toggleSelected(skuCode: string) {
+    setSelected((s) => {
+      const next = new Set(s)
+      if (next.has(skuCode)) next.delete(skuCode)
+      else next.add(skuCode)
+      return next
+    })
+  }
+
+  function toggleSelectAllOnPage() {
+    setSelected((s) => {
+      const allSelected = pageSkus.every((sku) => s.has(sku.skuCode))
+      if (allSelected) {
+        const next = new Set(s)
+        for (const sku of pageSkus) next.delete(sku.skuCode)
+        return next
+      }
+      const next = new Set(s)
+      for (const sku of pageSkus) next.add(sku.skuCode)
+      return next
+    })
+  }
+
+  // One copies count applies to every selected SKU; each SKU still gets
+  // its own price-line default/toggle (labelFieldsFor). Prints run
+  // sequentially rather than in parallel so a batch doesn't flood the
+  // printer with overlapping jobs.
+  async function handlePrintSelected() {
+    const copies = Math.max(1, Math.round(Number(bulkCopies || '1')))
+    const selectedSkus = filtered.filter((sku) => selected.has(sku.skuCode))
+    setBulkPrinting(true)
+    setBulkPrintStatus(null)
+    try {
+      for (const sku of selectedSkus) {
+        await printBulkLabels(labelFieldsFor(sku), copies)
+      }
+      setBulkPrintStatus('ok')
+    } catch {
+      setBulkPrintStatus('error')
+    } finally {
+      setBulkPrinting(false)
+    }
+  }
+
   const columns: DataListColumn<Sku>[] = [
+    {
+      key: 'select',
+      header: 'Sel.',
+      cell: (sku) => (
+        <input
+          type="checkbox"
+          checked={selected.has(sku.skuCode)}
+          onChange={() => toggleSelected(sku.skuCode)}
+          className="checkbox"
+          aria-label={`Select ${sku.skuCode}`}
+        />
+      ),
+    },
     {
       key: 'name',
       header: 'SKU',
@@ -220,33 +297,40 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
     {
       key: 'print',
       header: 'Print',
-      cell: (sku) =>
-        sku.trackingMode === 'bulk' ? (
-          <div className="flex items-center gap-2">
+      cell: (sku) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1 text-xs whitespace-nowrap">
             <input
-              type="number"
-              min="1"
-              step="1"
-              value={printCopies[sku.skuCode] ?? '1'}
-              onChange={(e) => setPrintCopies((c) => ({ ...c, [sku.skuCode]: e.target.value }))}
-              className="input w-16 min-h-9 px-2 py-1 text-sm"
-              aria-label={`Copies for ${sku.skuCode}`}
+              type="checkbox"
+              checked={printShowPrice[sku.skuCode] ?? defaultShowPrice(sku.kind)}
+              onChange={(e) => setPrintShowPrice((s) => ({ ...s, [sku.skuCode]: e.target.checked }))}
+              className="checkbox"
+              aria-label={`Show price on ${sku.skuCode}'s label`}
             />
-            <button
-              onClick={() => handlePrint(sku)}
-              disabled={printingCode === sku.skuCode}
-              className="btn-secondary btn-sm"
-            >
-              {printingCode === sku.skuCode ? 'Printing…' : 'Print labels'}
-            </button>
-            {printStatus[sku.skuCode] === 'ok' && (
-              <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>
-            )}
-            {printStatus[sku.skuCode] === 'error' && <span className="text-danger text-xs">Failed</span>}
-          </div>
-        ) : (
-          <span className="text-muted">—</span>
-        ),
+            Price
+          </label>
+          <input
+            type="number"
+            min="1"
+            step="1"
+            value={printCopies[sku.skuCode] ?? '1'}
+            onChange={(e) => setPrintCopies((c) => ({ ...c, [sku.skuCode]: e.target.value }))}
+            className="input w-16 min-h-9 px-2 py-1 text-sm"
+            aria-label={`Copies for ${sku.skuCode}`}
+          />
+          <button
+            onClick={() => handlePrint(sku)}
+            disabled={printingCode === sku.skuCode}
+            className="btn-secondary btn-sm"
+          >
+            {printingCode === sku.skuCode ? 'Printing…' : 'Print label'}
+          </button>
+          {printStatus[sku.skuCode] === 'ok' && (
+            <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>
+          )}
+          {printStatus[sku.skuCode] === 'error' && <span className="text-danger text-xs">Failed</span>}
+        </div>
+      ),
     },
   ]
 
@@ -259,9 +343,11 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
             <button onClick={() => setRefreshKey((k) => k + 1)} className="btn-secondary btn-sm">
               Refresh
             </button>
-            <button onClick={onCreate} className="btn-primary btn-sm">
-              New SKU
-            </button>
+            {canEdit && (
+              <button onClick={onCreate} className="btn-primary btn-sm">
+                New SKU
+              </button>
+            )}
           </>
         }
       />
@@ -321,26 +407,57 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
 
       {error && <p className="banner-danger mb-2">{error}</p>}
 
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <button onClick={toggleSelectAllOnPage} className="btn-secondary btn-sm">
+          {pageSkus.length > 0 && pageSkus.every((sku) => selected.has(sku.skuCode))
+            ? 'Deselect page'
+            : 'Select page'}
+        </button>
+        {selected.size > 0 && (
+          <>
+            <span className="text-muted text-sm">{selected.size} selected</span>
+            <input
+              type="number"
+              min="1"
+              step="1"
+              value={bulkCopies}
+              onChange={(e) => setBulkCopies(e.target.value)}
+              className="input w-16 min-h-9 px-2 py-1 text-sm"
+              aria-label="Copies for selected SKUs"
+            />
+            <button onClick={handlePrintSelected} disabled={bulkPrinting} className="btn-primary btn-sm">
+              {bulkPrinting ? 'Printing…' : `Print selected (${selected.size})`}
+            </button>
+            {bulkPrintStatus === 'ok' && (
+              <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>
+            )}
+            {bulkPrintStatus === 'error' && <span className="text-danger text-xs">Some labels failed to print</span>}
+          </>
+        )}
+      </div>
+
       <DataList
         items={pageSkus}
         getRowKey={(sku) => sku.skuCode}
         columns={columns}
         loading={loading}
         emptyMessage="No SKUs match."
-        actions={(sku) => (
-          <div className="flex items-center justify-end gap-1">
-            <button onClick={() => onEdit(sku)} className="btn-secondary btn-sm">
-              Edit
-            </button>
-            <OverflowMenu
-              items={
-                sku.active
-                  ? [{ label: 'Deactivate', onSelect: () => handleDeactivate(sku.skuCode), danger: true }]
-                  : []
-              }
-            />
-          </div>
-        )}
+        actions={(sku) =>
+          canEdit ? (
+            <div className="flex items-center justify-end gap-1">
+              <button onClick={() => onEdit(sku)} className="btn-secondary btn-sm">
+                Edit
+              </button>
+              <OverflowMenu
+                items={
+                  sku.active
+                    ? [{ label: 'Deactivate', onSelect: () => handleDeactivate(sku.skuCode), danger: true }]
+                    : []
+                }
+              />
+            </div>
+          ) : undefined
+        }
       />
 
       {!loading && filtered.length > 0 && pageCount > 1 && (
