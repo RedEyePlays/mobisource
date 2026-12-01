@@ -18,13 +18,12 @@ interface ReceiveRow {
 }
 
 /**
- * The fields of a bulkReceipts doc this view reads. `supplierName` is the
- * name snapshot newer receipts carry alongside `supplierId`; an older
- * receipt only has the free-text `supplier`.
+ * The fields of a bulkReceipts doc this view reads (docs/SCHEMA.md §3).
+ * `supplier` is the name snapshot on receipts with a supplierId, or the
+ * free text typed on older ones — either way, the name to show.
  */
 interface ReceiptHeader {
   supplier?: string
-  supplierName?: string
   invoiceRef?: string
 }
 
@@ -82,7 +81,7 @@ export default function BulkDetail({
               m.ref === OPENING_STOCK_REF
                 ? 'Opening stock'
                 : header
-                  ? [header.supplierName ?? header.supplier, header.invoiceRef].filter(Boolean).join(' · ')
+                  ? [header.supplier, header.invoiceRef].filter(Boolean).join(' · ')
                   : m.ref
             return { movementId: m.movementId, ref: m.ref, atMs: m.atMs, qty: m.qty, unitCost: m.unitCost as Cents, note: m.note, source }
           }),
