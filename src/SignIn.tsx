@@ -1,4 +1,3 @@
-import 'styles/screens.css'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { signInWithEmailAndPassword } from 'firebase/auth'
@@ -27,27 +26,37 @@ export default function SignIn() {
   }
 
   return (
-    <div className="surface-page flex items-center justify-center p-6">
-      <form onSubmit={handleSubmit} className="flex w-full max-w-sm flex-col gap-4">
-        <h1 className="page-title mb-2 text-center text-[18px]">MobiSource</h1>
-        <input
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="input"
-          autoComplete="username"
-          required
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="input"
-          autoComplete="current-password"
-          required
-        />
+    <div className="surface-page flex min-h-screen items-center justify-center p-4">
+      <form onSubmit={handleSubmit} className="panel flex w-full max-w-[360px] flex-col gap-4 p-6">
+        <div className="flex items-center gap-2.5">
+          <span className="wordmark-mark">M</span>
+          <h1 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">MobiSource</h1>
+        </div>
+        <p className="-mt-2 text-[13px] text-ink-3">Sign in to continue.</p>
+        <label className="field">
+          Email
+          <input
+            type="email"
+            placeholder="Email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="input"
+            autoComplete="username"
+            required
+          />
+        </label>
+        <label className="field">
+          Password
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="input"
+            autoComplete="current-password"
+            required
+          />
+        </label>
         {error && <p className="banner-danger">{error}</p>}
         <button type="submit" disabled={submitting} className="btn-primary btn-block">
           {submitting ? 'Signing in…' : 'Sign in'}

@@ -88,37 +88,38 @@ export default function BusinessSettings() {
 
   return (
     <div className="page-form">
-      <p className="text-muted mb-4 text-[13px]">
+      <p className="text-muted text-[13px]">
         Shown on invoices, credit notes and receipts from the next one issued — an already-issued document keeps its
         own frozen copy of these details.
       </p>
 
-      {error && <p className="banner-danger mb-4">{error}</p>}
-      {saved && <p className="banner-success mb-4">Saved.</p>}
+      {error && <p className="banner-danger">{error}</p>}
+      {saved && <p className="banner-success">Saved.</p>}
 
-      <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-[13px] font-medium">Legal name</span>
+      <div className="form-panel form-grid">
+        <h3 className="panel-title sm:col-span-2">Business details</h3>
+        <label className="field">
+          <span>Legal name</span>
           <input
             className="input"
             value={form.legalName}
             onChange={(e) => setForm({ ...form, legalName: e.target.value })}
           />
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-[13px] font-medium">Address</span>
+        <label className="field">
+          <span>Address</span>
           <input className="input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-[13px] font-medium">Phone</span>
+        <label className="field">
+          <span>Phone</span>
           <input className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-[13px] font-medium">Email</span>
+        <label className="field">
+          <span>Email</span>
           <input className="input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-[13px] font-medium">HST number</span>
+        <label className="field">
+          <span>HST number</span>
           <input
             className="input"
             value={form.hstNumber}
@@ -126,8 +127,8 @@ export default function BusinessSettings() {
           />
         </label>
 
-        <div className="flex flex-col gap-1">
-          <span className="text-[13px] font-medium">Logo (PNG or JPEG, under 100 KB)</span>
+        <div className="field sm:col-span-2">
+          <span>Logo (PNG or JPEG, under 100 KB)</span>
           {form.logoUrl && !logoFile && (
             <img src={form.logoUrl} alt="Current logo" className="h-16 w-auto rounded border border-line object-contain" />
           )}
@@ -137,10 +138,10 @@ export default function BusinessSettings() {
             onChange={(e) => handleLogoChange(e.target.files?.[0] ?? null)}
             className="input"
           />
-          {logoError && <p className="text-danger text-[13px]">{logoError}</p>}
+          {logoError && <p className="field-error">{logoError}</p>}
         </div>
 
-        <button onClick={() => void handleSave()} disabled={saving || !!logoError} className="btn-primary btn-block mt-2">
+        <button onClick={() => void handleSave()} disabled={saving || !!logoError} className="btn-primary sm:col-span-2 justify-self-start">
           {saving ? 'Saving…' : 'Save'}
         </button>
       </div>
