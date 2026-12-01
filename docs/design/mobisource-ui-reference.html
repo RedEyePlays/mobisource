@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MobiSource UI reference</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* =========================================================================
+   MobiSource UI reference — design tokens + four screens.
+   This file is a VISUAL TARGET for the redesign, not app code.
+   ========================================================================= */
+:root{
+  /* surfaces */
+  --bg:#F6F6F4; --panel:#FFFFFF; --panel-2:#FAFAF9; --line:#E7E5E1; --line-2:#EFEDE9;
+  /* ink */
+  --ink:#16171A; --ink-2:#52555C; --ink-3:#6B6E76;
+  /* sidebar */
+  --side:#111214; --side-2:#1B1C20; --side-ink:#C9CBD1; --side-ink-2:#7C7F87;
+  /* brand + semantic */
+  --brand:#CC3D0A; --brand-bright:#FF5A1F; --brand-ink:#FFFFFF; --brand-soft:#FFF1EA;
+  --ok:#12805C; --ok-soft:#E7F6EF; --warn:#A15C00; --warn-soft:#FFF4DE;
+  --bad:#C2262E; --bad-soft:#FDECEC; --info:#2457C5; --info-soft:#EAF0FD;
+  /* type */
+  --font:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --r:8px; --r-lg:12px;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0D0E10; --panel:#16171A; --panel-2:#1B1C20; --line:#26282D; --line-2:#202226;
+  --ink:#ECEDEF; --ink-2:#A3A6AD; --ink-3:#8B8E96;
+  --side:#0A0B0C; --side-2:#17181B;
+  --brand-soft:#3A1A0E; --ok-soft:#0E2A20; --warn-soft:#33240A; --bad-soft:#3A1416; --info-soft:#14223F;
+}}
+*{box-sizing:border-box;margin:0}
+body{font-family:var(--font);font-size:13px;line-height:1.45;color:var(--ink);background:#D9D7D2;padding:32px;font-feature-settings:"cv11","ss01";-webkit-font-smoothing:antialiased}
+.frame-label{font:600 12px/1 var(--font);color:#55524C;letter-spacing:.04em;text-transform:uppercase;margin:0 0 10px 4px}
+.frame{width:1440px;height:900px;background:var(--bg);border-radius:14px;overflow:hidden;display:grid;grid-template-columns:232px 1fr;margin-bottom:48px;box-shadow:0 30px 60px -20px rgba(0,0,0,.25)}
+.num,.money{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--mono);font-size:11.5px;color:var(--ink-3)}
+svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- sidebar ---------- */
+.side{background:var(--side);color:var(--side-ink);display:flex;flex-direction:column;padding:14px 10px}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 14px}
+.logo{width:28px;height:28px;border-radius:7px;background:var(--brand-bright);display:grid;place-items:center;color:#fff;font:700 13px/1 var(--font);letter-spacing:-.02em}
+.brand b{color:#fff;font-weight:600;font-size:14px;letter-spacing:-.01em}
+.search{display:flex;align-items:center;gap:8px;background:var(--side-2);border-radius:7px;padding:7px 9px;color:var(--side-ink-2);font-size:12.5px;margin:0 2px 12px}
+.search kbd{margin-left:auto;font:500 10.5px var(--mono);color:var(--side-ink-2);border:1px solid #2A2C31;border-radius:4px;padding:1px 5px}
+.grp{font:600 10.5px/1 var(--font);letter-spacing:.07em;text-transform:uppercase;color:var(--side-ink-2);padding:14px 10px 6px}
+.nav a{display:flex;align-items:center;gap:10px;height:30px;padding:0 10px;border-radius:6px;color:var(--side-ink);text-decoration:none;font-weight:500;font-size:13px}
+.nav a:hover{background:var(--side-2)}
+.nav a.on{background:var(--side-2);color:#fff;box-shadow:inset 2px 0 0 var(--brand-bright)}
+.nav a .ct{margin-left:auto;font:500 11px var(--font);color:var(--side-ink-2)}
+.nav a .dot{margin-left:auto;width:6px;height:6px;border-radius:50%;background:var(--brand-bright)}
+.me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px 8px;border-top:1px solid #222429}
+.av{width:28px;height:28px;border-radius:50%;background:#2C2E33;color:#fff;display:grid;place-items:center;font:600 11px var(--font)}
+.me small{display:block;color:var(--side-ink-2);font-size:11.5px}
+.me b{color:#fff;font-weight:500;font-size:12.5px}
+
+/* ---------- main ---------- */
+.main{display:flex;flex-direction:column;min-width:0}
+.top{height:56px;display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid var(--line);background:var(--panel)}
+.top h1{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.top .crumb{color:var(--ink-3);font-size:13px}
+.top .sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 13px var(--font);cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--panel-2)}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.btn.brand{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-2)}
+.btn.sm{height:26px;padding:0 9px;font-size:12px;border-radius:6px}
+.content{flex:1;overflow:hidden;padding:20px 24px}
+
+/* ---------- KPI strip ---------- */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg)}
+.kpi{padding:16px 18px;border-left:1px solid var(--line-2)}
+.kpi:first-child{border-left:0}
+.kpi .l{color:var(--ink-2);font-size:12px;font-weight:500;display:flex;align-items:center;gap:6px}
+.kpi .v{font-size:26px;font-weight:600;letter-spacing:-.02em;margin-top:6px}
+.kpi .d{font-size:12px;color:var(--ink-3);margin-top:2px}
+.up{color:var(--ok);font-weight:600}
+.spark{display:block;margin-top:10px;width:100%;height:28px}
+
+/* ---------- panels / tables ---------- */
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
+.ph{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line-2)}
+.ph h3{font-size:13px;font-weight:600}
+.ph .n{color:var(--ink-3);font-weight:500}
+.ph .sp{flex:1}
+table{width:100%;border-collapse:collapse}
+th{font:500 11.5px var(--font);color:var(--ink-3);text-align:left;padding:8px 16px;border-bottom:1px solid var(--line-2);background:var(--panel-2);white-space:nowrap}
+td{padding:0 16px;height:40px;border-bottom:1px solid var(--line-2);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--panel-2)}
+td.r,th.r{text-align:right}
+.part b{font-weight:500}
+.part .mono{margin-left:8px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--ink-2)}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--ink-3)}
+.badge.ok::before{background:var(--ok)} .badge.warn::before{background:#E09100} .badge.bad::before{background:var(--bad)} .badge.info::before{background:var(--info)}
+.grade{display:inline-grid;place-items:center;width:22px;height:20px;border-radius:5px;background:var(--panel-2);border:1px solid var(--line);font:600 11px var(--font)}
+.rowact{color:var(--ink-3)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px dashed var(--line);border-radius:999px;color:var(--ink-2);font-size:12.5px;font-weight:500;background:var(--panel)}
+.pill.set{border-style:solid;color:var(--ink);background:var(--panel)}
+.pill.set b{font-weight:600}
+.tool{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.field{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);color:var(--ink-3);min-width:300px}
+.tabs{display:flex;gap:2px;background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r);padding:2px}
+.tabs span{padding:4px 10px;border-radius:6px;font-weight:500;color:var(--ink-2);font-size:12.5px}
+.tabs span.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+
+/* ---------- home ---------- */
+.home{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;margin-top:16px}
+.att{display:flex;align-items:center;gap:12px;padding:0 16px;height:52px;border-bottom:1px solid var(--line-2)}
+.att:last-child{border-bottom:0}
+.ic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;flex:none}
+.ic.o{background:var(--brand-soft);color:var(--brand)} .ic.w{background:var(--warn-soft);color:var(--warn)} .ic.b{background:var(--info-soft);color:var(--info)} .ic.g{background:var(--ok-soft);color:var(--ok)}
+.att .t{font-weight:500} .att .s{color:var(--ink-3);font-size:12px}
+.att .x{margin-left:auto;display:flex;align-items:center;gap:10px}
+.quick{display:flex;gap:8px}
+
+/* ---------- sell ---------- */
+.sell{display:grid;grid-template-columns:1fr 400px;height:calc(900px - 56px)}
+.sell .left{padding:20px 24px;overflow:hidden}
+.scan{display:flex;align-items:center;gap:12px;height:52px;padding:0 16px;border:2px solid var(--ink);border-radius:12px;background:var(--panel);font-size:15px;color:var(--ink-3)}
+.scan .k{margin-left:auto;display:flex;gap:6px;color:var(--ink-3);font-size:12px}
+.scan kbd{font:500 11px var(--mono);border:1px solid var(--line);border-radius:4px;padding:2px 6px;color:var(--ink-2)}
+.cats{display:flex;gap:6px;margin:16px 0 12px}
+.cats span{height:28px;padding:0 12px;border-radius:999px;border:1px solid var(--line);display:inline-flex;align-items:center;font-weight:500;color:var(--ink-2);background:var(--panel)}
+.cats span.on{background:var(--ink);border-color:var(--ink);color:var(--panel)}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;display:flex;flex-direction:column;gap:2px;min-height:104px;position:relative}
+.tile:hover{border-color:var(--ink-3)}
+.tile .no{font:500 11px var(--mono);color:var(--ink-3)}
+.tile .nm{font-weight:600;font-size:13px;line-height:1.3;margin-top:2px}
+.tile .sub{color:var(--ink-3);font-size:12px}
+.tile .bt{margin-top:auto;display:flex;align-items:baseline;justify-content:space-between;padding-top:8px}
+.tile .pr{font-weight:600;font-size:15px}
+.tile .st{font-size:11.5px;color:var(--ink-3)}
+.tile .st.low{color:var(--bad);font-weight:600}
+.sect{display:flex;align-items:center;justify-content:space-between;margin:20px 0 10px}
+.sect h4{font-size:12px;font-weight:600;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em}
+.parked{display:flex;gap:10px}
+.pk{flex:1;display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.pk .t{font-weight:500} .pk .s{color:var(--ink-3);font-size:12px} .pk .money{margin-left:auto;font-weight:600}
+
+.cart{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column}
+.cart .hd{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line-2)}
+.buyer{display:flex;align-items:center;gap:10px;flex:1}
+.buyer .av{background:var(--panel-2);color:var(--ink-2);border:1px solid var(--line)}
+.buyer b{display:block;font-weight:600} .buyer small{color:var(--ink-3);font-size:12px}
+.lines{flex:1;overflow:hidden;padding:4px 0}
+.ln{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 18px;border-bottom:1px solid var(--line-2)}
+.ln .nm{font-weight:500}
+.ln .mt{grid-column:1;color:var(--ink-3);font-size:12px;display:flex;gap:8px;align-items:center}
+.ln .pr{grid-row:1/3;grid-column:2;text-align:right;font-weight:600}
+.ln .pr .ea{display:block;color:var(--ink-3);font-weight:400;font-size:12px}
+.qty{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;height:22px}
+.qty i{font-style:normal;width:22px;text-align:center;color:var(--ink-2)}
+.qty b{min-width:18px;text-align:center;font-weight:600;font-size:12px}
+.disc{color:var(--ok);font-weight:500}
+.tot{padding:14px 18px;border-top:1px solid var(--line);background:var(--panel-2)}
+.tr{display:flex;justify-content:space-between;color:var(--ink-2);padding:3px 0}
+.tr.g{color:var(--ink);font-size:13px;font-weight:600;padding-top:10px;margin-top:8px;border-top:1px dashed var(--line)}
+.big{font-size:34px;font-weight:700;letter-spacing:-.03em;text-align:right;margin:2px 0 12px}
+.pay{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+.pay span{height:36px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;font-weight:500;background:var(--panel)}
+.pay span.on{border:2px solid var(--ink);font-weight:600}
+.charge{height:56px;width:100%;border:0;border-radius:12px;background:var(--brand);color:#fff;font:600 17px var(--font);display:flex;align-items:center;justify-content:center;gap:10px;letter-spacing:-.01em}
+.links{display:flex;justify-content:space-between;margin-top:10px}
+
+/* ---------- phone ---------- */
+.phone{width:390px;height:844px;background:var(--bg);border-radius:40px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 30px 60px -20px rgba(0,0,0,.3);border:10px solid #111}
+.phone .top{height:52px;padding:0 16px}
+.phone .content{padding:14px 16px;flex:1}
+.phone .scan{height:48px;font-size:14px}
+.phone .tiles{grid-template-columns:1fr 1fr}
+.phone .tile{min-height:92px}
+.pbar{background:var(--panel);border-top:1px solid var(--line);padding:10px 16px 8px}
+.pbar .row{display:flex;align-items:center;gap:12px}
+.pbar .sum{flex:1}
+.pbar .sum small{color:var(--ink-3);font-size:12px;display:block}
+.pbar .sum b{font-size:22px;font-weight:700;letter-spacing:-.02em}
+.pbar .charge{height:48px;width:170px;font-size:15px}
+.tabbar{display:grid;grid-template-columns:repeat(5,1fr);background:var(--panel);border-top:1px solid var(--line);height:58px}
+.tabbar span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--ink-3);font-size:10.5px;font-weight:500}
+.tabbar span.on{color:var(--ink)}
+.wrap{display:flex;gap:40px;align-items:flex-start}
+.notes{max-width:520px;font-size:13px;color:#3B3934;line-height:1.6}
+.notes h2{font-size:15px;margin-bottom:8px}
+.notes li{margin:0 0 6px 18px}
+</style>
+</head>
+<body>
+
+<!-- SVG icon sprite (lucide-style, 1.75 stroke) -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="cart" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3.5h3l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.4a1.5 1.5 0 0 0 1.5-1.1L21 8H6.3"/></symbol>
+  <symbol id="list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+  <symbol id="cash" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></symbol>
+  <symbol id="truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 9h4l3 3v4h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18h2"/></symbol>
+  <symbol id="wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.5 17.5l3 3 5.8-5.8a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.4-.4-2.4z"/></symbol>
+  <symbol id="tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6"/></symbol>
+  <symbol id="factory" viewBox="0 0 24 24"><path d="M3 21V10l6 4V10l6 4V6l6-3v18z"/></symbol>
+  <symbol id="receipt" viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+  <symbol id="chart" viewBox="0 0 24 24"><path d="M3 20h18M7 16v-5M12 16V7M17 16v-8"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.6 15H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9.7 4.4V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="scan" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="print" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><path d="M6 14h12v7H6z"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+
+
+<!-- =================================================================== -->
+<div class="frame-label">1 · Home</div>
+<div class="frame">
+  <aside class="side">
+    <div class="brand"><div class="logo">M</div><b>MobiSource</b></div>
+    <div class="search"><svg class="i"><use href="#search"/></svg>Search or jump to…<kbd>⌘K</kbd></div>
+    <nav class="nav">
+      <a class="on"><svg class="i"><use href="#home"/></svg>Home</a>
+      <div class="grp">Sell</div>
+      <a><svg class="i"><use href="#cart"/></svg>Sell</a>
+      <a><svg class="i"><use href="#list"/></svg>Orders<span class="ct">2</span></a>
+      <a><svg class="i"><use href="#cash"/></svg>Daily close<span class="dot"></span></a>
+      <div class="grp">Stock</div>
+      <a><svg class="i"><use href="#box"/></svg>Inventory</a>
+      <a><svg class="i"><use href="#check"/></svg>Count</a>
+      <a><svg class="i"><use href="#truck"/></svg>Receiving</a>
+      <div class="grp">Phones</div>
+      <a><svg class="i"><use href="#layers"/></svg>Phone batches</a>
+      <a><svg class="i"><use href="#phone"/></svg>Donors</a>
+      <a><svg class="i"><use href="#wrench"/></svg>Teardown<span class="ct">2</span></a>
+      <div class="grp">Catalog</div>
+      <a><svg class="i"><use href="#tag"/></svg>SKUs</a>
+      <a><svg class="i"><use href="#grid"/></svg>Teardown profiles</a>
+      <div class="grp">People · Money</div>
+      <a><svg class="i"><use href="#users"/></svg>Buyers</a>
+      <a><svg class="i"><use href="#factory"/></svg>Suppliers</a>
+      <a><svg class="i"><use href="#receipt"/></svg>Expenses</a>
+      <a><svg class="i"><use href="#chart"/></svg>Reports</a>
+    </nav>
+    <div class="me"><div class="av">ME</div><div><b>You</b><small>Owner</small></div><svg class="i" style="margin-left:auto;color:var(--side-ink-2)"><use href="#gear"/></svg></div>
+  </aside>
+  <main class="main">
+    <div class="top"><h1>Good afternoon</h1><span class="crumb">· Sunday, Nov 30</span><div class="sp"></div>
+      <div class="quick"><button class="btn"><svg class="i"><use href="#phone"/></svg>Intake phone</button><button class="btn"><svg class="i"><use href="#layers"/></svg>Receive batch</button><button class="btn brand"><svg class="i"><use href="#cart"/></svg>New sale</button></div></div>
+    <div class="content">
+      <div class="kpis">
+        <div class="kpi"><div class="l">Sales today</div><div class="v money">$1,284.50</div><div class="d"><span class="up">↑ 18%</span> vs last Sunday · 9 sales</div>
+          <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline points="0,22 20,20 40,24 60,16 80,18 100,12 120,14 140,8 160,10 180,6 200,4" fill="none" stroke="var(--brand-bright)" stroke-width="1.75"/></svg></div>
+        <div class="kpi"><div class="l">Stock on hand</div><div class="v money">$18,940</div><div class="d">412 parts · 38 SKUs bulk</div>
+          <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline points="0,12 20,13 40,12 60,14 80,12 100,13 120,11 140,12 160,10 180,11 200,10" fill="none" stroke="var(--ink-3)" stroke-width="1.75"/></svg></div>
+        <div class="kpi"><div class="l">Net margin · 30 days</div><div class="v">41.2%</div><div class="d"><span class="up">↑ 2.4 pts</span> after shipping &amp; fees</div>
+          <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline points="0,18 20,16 40,17 60,14 80,15 100,13 120,12 140,13 160,10 180,9 200,8" fill="none" stroke="var(--ok)" stroke-width="1.75"/></svg></div>
+        <div class="kpi"><div class="l">Phones awaiting teardown</div><div class="v num">7</div><div class="d">Oldest bought 9 days ago</div>
+          <svg class="spark" viewBox="0 0 200 28" preserveAspectRatio="none"><polyline points="0,10 20,12 40,8 60,14 80,12 100,16 120,14 140,18 160,16 180,20 200,18" fill="none" stroke="var(--ink-3)" stroke-width="1.75"/></svg></div>
+      </div>
+      <div class="home">
+        <div class="panel">
+          <div class="ph"><h3>Needs attention</h3><span class="n">5</span><div class="sp"></div><button class="btn ghost sm">View all</button></div>
+          <div class="att"><div class="ic w"><svg class="i"><use href="#alert"/></svg></div><div><div class="t">iPhone 13 · Screen · New is low</div><div class="s"><span class="mono">#10006</span> · 6 left, reorder at 10</div></div><div class="x"><span class="badge bad">Low</span><button class="btn sm">Reorder</button></div></div>
+          <div class="att"><div class="ic o"><svg class="i"><use href="#pause"/></svg></div><div><div class="t">2 parked sales holding stock</div><div class="s">Oldest 3 days · $327.70 total</div></div><div class="x"><button class="btn sm">Review</button></div></div>
+          <div class="att"><div class="ic b"><svg class="i"><use href="#wrench"/></svg></div><div><div class="t">7 phones waiting for teardown</div><div class="s">Ali Wholesale batch · Nov 19 · 3 phones</div></div><div class="x"><button class="btn sm">Start</button></div></div>
+          <div class="att"><div class="ic w"><svg class="i"><use href="#truck"/></svg></div><div><div class="t">Shipping not applied on 1 receipt</div><div class="s">INV-4471 · landed cost understated</div></div><div class="x"><button class="btn sm">Apply</button></div></div>
+          <div class="att"><div class="ic g"><svg class="i"><use href="#cash"/></svg></div><div><div class="t">Yesterday's till not closed</div><div class="s">Sat, Nov 29 · 14 sales</div></div><div class="x"><button class="btn sm">Close day</button></div></div>
+        </div>
+        <div class="panel">
+          <div class="ph"><h3>Recent sales</h3><div class="sp"></div><div class="tabs"><span class="on">Today</span><span>7 days</span></div></div>
+          <table><thead><tr><th>Time</th><th>Buyer</th><th>Items</th><th class="r">Total</th></tr></thead><tbody>
+            <tr><td class="num" style="color:var(--ink-2)">3:42pm</td><td>Walk-in</td><td>iPhone 14 Pro · Screen</td><td class="r money"><b>$348.04</b></td></tr>
+            <tr><td class="num" style="color:var(--ink-2)">2:15pm</td><td>FixIt Brampton</td><td>3 items</td><td class="r money"><b>$412.80</b></td></tr>
+            <tr><td class="num" style="color:var(--ink-2)">1:58pm</td><td>Walk-in</td><td>NEXOM USB-C 1m ×2</td><td class="r money"><b>$33.90</b></td></tr>
+            <tr><td class="num" style="color:var(--ink-2)">12:20pm</td><td>Dubai Parts LLC <span class="mono">AE</span></td><td>4 items</td><td class="r money"><b>$389.76</b></td></tr>
+            <tr><td class="num" style="color:var(--ink-2)">11:05am</td><td>Walk-in</td><td>iPhone 13 · Battery</td><td class="r money"><b>$100.00</b></td></tr>
+          </tbody></table>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- =================================================================== -->
+<div class="frame-label">2 · Sell (counter)</div>
+<div class="frame">
+  <aside class="side">
+    <div class="brand"><div class="logo">M</div><b>MobiSource</b></div>
+    <div class="search"><svg class="i"><use href="#search"/></svg>Search or jump to…<kbd>⌘K</kbd></div>
+    <nav class="nav">
+      <a><svg class="i"><use href="#home"/></svg>Home</a>
+      <div class="grp">Sell</div>
+      <a class="on"><svg class="i"><use href="#cart"/></svg>Sell</a>
+      <a><svg class="i"><use href="#list"/></svg>Orders<span class="ct">2</span></a>
+      <a><svg class="i"><use href="#cash"/></svg>Daily close<span class="dot"></span></a>
+      <div class="grp">Stock</div>
+      <a><svg class="i"><use href="#box"/></svg>Inventory</a>
+      <a><svg class="i"><use href="#check"/></svg>Count</a>
+      <a><svg class="i"><use href="#truck"/></svg>Receiving</a>
+      <div class="grp">Phones</div>
+      <a><svg class="i"><use href="#layers"/></svg>Phone batches</a>
+      <a><svg class="i"><use href="#phone"/></svg>Donors</a>
+      <a><svg class="i"><use href="#wrench"/></svg>Teardown<span class="ct">2</span></a>
+      <div class="grp">Catalog</div>
+      <a><svg class="i"><use href="#tag"/></svg>SKUs</a>
+      <a><svg class="i"><use href="#grid"/></svg>Teardown profiles</a>
+      <div class="grp">People · Money</div>
+      <a><svg class="i"><use href="#users"/></svg>Buyers</a>
+      <a><svg class="i"><use href="#factory"/></svg>Suppliers</a>
+      <a><svg class="i"><use href="#receipt"/></svg>Expenses</a>
+      <a><svg class="i"><use href="#chart"/></svg>Reports</a>
+    </nav>
+    <div class="me"><div class="av">ME</div><div><b>You</b><small>Owner</small></div></div>
+  </aside>
+  <main class="main">
+    <div class="top"><h1>Sell</h1><div class="sp"></div><button class="btn ghost"><svg class="i"><use href="#receipt"/></svg>Reprint last</button><button class="btn"><svg class="i"><use href="#pause"/></svg>Parked · 2</button></div>
+    <div class="sell">
+      <div class="left">
+        <div class="scan"><svg class="i" style="width:20px;height:20px;color:var(--ink)"><use href="#scan"/></svg>Scan a label or barcode, or type a SKU number…<span class="k"><kbd>/</kbd> to focus</span></div>
+        <div class="cats"><span class="on">Quick add</span><span>Screens</span><span>Batteries</span><span>Cables</span><span>Adapters</span><span>Cases</span><span>Protectors</span></div>
+        <div class="tiles">
+          <div class="tile"><div class="no">#10031</div><div class="nm">NEXOM USB-C cable 1m</div><div class="sub">Accessory</div><div class="bt"><span class="pr money">$16.95</span><span class="st">84 in stock</span></div></div>
+          <div class="tile"><div class="no">#10032</div><div class="nm">NEXOM 20W USB-C adapter</div><div class="sub">Accessory</div><div class="bt"><span class="pr money">$24.95</span><span class="st">41 in stock</span></div></div>
+          <div class="tile"><div class="no">#10005</div><div class="nm">iPhone 14 Pro Battery</div><div class="sub">New · Aftermarket</div><div class="bt"><span class="pr money">$35.00</span><span class="st">42 in stock</span></div></div>
+          <div class="tile"><div class="no">#10006</div><div class="nm">iPhone 13 Screen</div><div class="sub">New · Aftermarket</div><div class="bt"><span class="pr money">$63.00</span><span class="st low">6 left</span></div></div>
+          <div class="tile"><div class="no">#10001</div><div class="nm">iPhone 14 Pro Screen</div><div class="sub">Grade A · Pull</div><div class="bt"><span class="pr money">$308.00</span><span class="st">6 units</span></div></div>
+          <div class="tile"><div class="no">#10002</div><div class="nm">iPhone 15 Pro Max Screen</div><div class="sub">Grade A · Pull</div><div class="bt"><span class="pr money">$420.00</span><span class="st">6 units</span></div></div>
+          <div class="tile"><div class="no">#10040</div><div class="nm">Tempered glass · iPhone 15</div><div class="sub">Accessory</div><div class="bt"><span class="pr money">$9.95</span><span class="st">120 in stock</span></div></div>
+          <div class="tile"><div class="no">#10041</div><div class="nm">Clear case · iPhone 15 Pro</div><div class="sub">Accessory</div><div class="bt"><span class="pr money">$14.95</span><span class="st">36 in stock</span></div></div>
+        </div>
+        <div class="sect"><h4>Parked sales</h4><button class="btn ghost sm">Show all</button></div>
+        <div class="parked">
+          <div class="pk"><div class="ic o"><svg class="i"><use href="#pause"/></svg></div><div><div class="t">FixIt Brampton</div><div class="s">1 item · 3 days ago</div></div><span class="money">$248.60</span><button class="btn sm">Resume</button></div>
+          <div class="pk"><div class="ic o"><svg class="i"><use href="#pause"/></svg></div><div><div class="t">Walk-in</div><div class="s">2 items · 2 days ago</div></div><span class="money">$79.10</span><button class="btn sm">Resume</button></div>
+        </div>
+      </div>
+      <aside class="cart">
+        <div class="hd"><div class="buyer"><div class="av">W</div><div><b>Walk-in</b><small>Retail pricing · HST 13%</small></div></div><button class="btn sm">Change</button></div>
+        <div class="lines">
+          <div class="ln"><div class="nm">iPhone 14 Pro Screen</div><div class="pr money">$308.00</div><div class="mt"><span class="grade">A</span><span class="mono">#10001 · unit B-14</span></div></div>
+          <div class="ln"><div class="nm">NEXOM USB-C cable 1m</div><div class="pr money">$33.90<span class="ea">$16.95 ea</span></div><div class="mt"><span class="qty"><i>−</i><b>2</b><i>+</i></span><span class="mono">#10031</span></div></div>
+          <div class="ln"><div class="nm">Tempered glass · iPhone 14 Pro</div><div class="pr money">$9.95</div><div class="mt"><span class="qty"><i>−</i><b>1</b><i>+</i></span><span class="mono">#10039</span></div></div>
+        </div>
+        <div class="tot">
+          <div class="tr"><span>Subtotal · 4 items</span><span class="money">$351.85</span></div>
+          <div class="tr"><span class="disc">Discount · 5% loyal customer</span><span class="money disc">−$17.59</span></div>
+          <div class="tr"><span>HST 13%</span><span class="money">$43.45</span></div>
+          <div class="tr g"><span>Total</span><span></span></div>
+          <div class="big money">$377.71</div>
+          <div class="pay"><span class="on">Card</span><span>Cash</span><span>e-Transfer</span></div>
+          <button class="charge">Charge $377.71</button>
+          <div class="links"><button class="btn ghost sm"><svg class="i"><use href="#tag"/></svg>Discount</button><button class="btn ghost sm">Split payment</button><button class="btn ghost sm"><svg class="i"><use href="#pause"/></svg>Park</button></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<!-- =================================================================== -->
+<div class="frame-label">3 · Inventory (dense list)</div>
+<div class="frame">
+  <aside class="side">
+    <div class="brand"><div class="logo">M</div><b>MobiSource</b></div>
+    <div class="search"><svg class="i"><use href="#search"/></svg>Search or jump to…<kbd>⌘K</kbd></div>
+    <nav class="nav">
+      <a><svg class="i"><use href="#home"/></svg>Home</a>
+      <div class="grp">Sell</div>
+      <a><svg class="i"><use href="#cart"/></svg>Sell</a>
+      <a><svg class="i"><use href="#list"/></svg>Orders<span class="ct">2</span></a>
+      <a><svg class="i"><use href="#cash"/></svg>Daily close<span class="dot"></span></a>
+      <div class="grp">Stock</div>
+      <a class="on"><svg class="i"><use href="#box"/></svg>Inventory</a>
+      <a><svg class="i"><use href="#check"/></svg>Count</a>
+      <a><svg class="i"><use href="#truck"/></svg>Receiving</a>
+      <div class="grp">Phones</div>
+      <a><svg class="i"><use href="#layers"/></svg>Phone batches</a>
+      <a><svg class="i"><use href="#phone"/></svg>Donors</a>
+      <a><svg class="i"><use href="#wrench"/></svg>Teardown<span class="ct">2</span></a>
+      <div class="grp">Catalog</div>
+      <a><svg class="i"><use href="#tag"/></svg>SKUs</a>
+      <a><svg class="i"><use href="#grid"/></svg>Teardown profiles</a>
+      <div class="grp">People · Money</div>
+      <a><svg class="i"><use href="#users"/></svg>Buyers</a>
+      <a><svg class="i"><use href="#factory"/></svg>Suppliers</a>
+      <a><svg class="i"><use href="#receipt"/></svg>Expenses</a>
+      <a><svg class="i"><use href="#chart"/></svg>Reports</a>
+    </nav>
+    <div class="me"><div class="av">ME</div><div><b>You</b><small>Owner</small></div></div>
+  </aside>
+  <main class="main">
+    <div class="top"><h1>Inventory</h1><span class="crumb">· 412 parts · $18,940 at cost</span><div class="sp"></div><button class="btn"><svg class="i"><use href="#print"/></svg>Print labels</button><button class="btn pri"><svg class="i"><use href="#check"/></svg>Start count</button></div>
+    <div class="content">
+      <div class="tool">
+        <div class="field"><svg class="i"><use href="#search"/></svg>Search part, SKU #, bin…</div>
+        <span class="pill set">Status: <b>In stock</b><svg class="i" style="width:13px;height:13px"><use href="#x"/></svg></span>
+        <span class="pill set">Model: <b>iPhone 14 Pro</b><svg class="i" style="width:13px;height:13px"><use href="#x"/></svg></span>
+        <span class="pill"><svg class="i" style="width:13px;height:13px"><use href="#plus"/></svg>Part type</span>
+        <span class="pill"><svg class="i" style="width:13px;height:13px"><use href="#plus"/></svg>Grade</span>
+        <div style="flex:1"></div>
+        <div class="tabs"><span class="on">Parts</span><span>Bulk</span></div>
+      </div>
+      <div class="panel">
+        <table><thead><tr><th style="width:36px"><input type="checkbox"></th><th>Part</th><th>Grade</th><th>Status</th><th>Bin</th><th>From</th><th class="r">Cost</th><th class="r">Retail</th><th class="r">Age</th><th></th></tr></thead><tbody>
+          <tr><td><input type="checkbox"></td><td class="part"><b>iPhone 14 Pro · Screen</b><span class="mono">#10001</span></td><td><span class="grade">A</span></td><td><span class="badge ok">In stock</span></td><td class="mono" style="color:var(--ink-2)">B-14</td><td style="color:var(--ink-2)">Ali Wholesale · Nov 19</td><td class="r money">$169.25</td><td class="r money">$308.00</td><td class="r num" style="color:var(--ink-2)">11d</td><td class="r rowact"><svg class="i"><use href="#dots"/></svg></td></tr>
+          <tr><td><input type="checkbox"></td><td class="part"><b>iPhone 14 Pro · Housing assembly</b><span class="mono">#10003</span></td><td><span class="grade">A</span></td><td><span class="badge ok">In stock</span></td><td class="mono" style="color:var(--ink-2)">C-02</td><td style="color:var(--ink-2)">Ali Wholesale · Nov 19</td><td class="r money">$149.25</td><td class="r money">$210.00</td><td class="r num" style="color:var(--ink-2)">11d</td><td class="r rowact"><svg class="i"><use href="#dots"/></svg></td></tr>
+          <tr><td><input type="checkbox"></td><td class="part"><b>iPhone 14 Pro · Rear camera</b><span class="mono">#10004</span></td><td><span class="grade">A</span></td><td><span class="badge info">Reserved</span></td><td class="mono" style="color:var(--ink-2)">A-07</td><td style="color:var(--ink-2)">Walk-in · Nov 12</td><td class="r money">$46.15</td><td class="r money">$84.00</td><td class="r num" style="color:var(--ink-2)">18d</td><td class="r rowact"><svg class="i"><use href="#dots"/></svg></td></tr>
+          <tr><td><input type="checkbox"></td><td class="part"><b>iPhone 14 Pro · Screen</b><span class="mono">#10001</span></td><td><span class="grade">B</span></td><td><span class="badge ok">In stock</span></td><td class="mono" style="color:var(--ink-2)">B-15</td><td style="color:var(--ink-2)">Walk-in · Nov 12</td><td class="r money">$121.80</td><td class="r money">$246.00</td><td class="r num" style="color:var(--ink-2)">18d</td><td class="r rowact"><svg class="i"><use href="#dots"/></svg></td></tr>
+          <tr><td><input type="checkbox"></td><td class="part"><b>iPhone 14 Pro · Back glass</b><span class="mono">#10011</span></td><td><span class="grade">B</span></td><td><span class="badge warn">Returned</span></td><td class="mono" style="color:var(--ink-2)">R-01</td><td style="color:var(--ink-2)">Ali Wholesale · Oct 30</td><td class="r money">$22.10</td><td class="r money">$45.00</td><td class="r num" style="color:var(--warn)">31d</td><td class="r rowact"><svg class="i"><use href="#dots"/></svg></td></tr>
+          <tr><td><input type="checkbox"></td><td class="part"><b>iPhone 14 Pro · Taptic engine</b><span class="mono">#10012</span></td><td><span class="grade">A</span></td><td><span class="badge ok">In stock</span></td><td class="mono" style="color:var(--ink-2)">A-02</td><td style="color:var(--ink-2)">Ali Wholesale · Oct 30</td><td class="r money">$15.40</td><td class="r money">$29.00</td><td class="r num" style="color:var(--warn)">31d</td><td class="r rowact"><svg class="i"><use href="#dots"/></svg></td></tr>
+          <tr><td><input type="checkbox"></td><td class="part"><b>iPhone 14 Pro · Front camera</b><span class="mono">#10013</span></td><td><span class="grade">A</span></td><td><span class="badge ok">In stock</span></td><td class="mono" style="color:var(--ink-2)">A-03</td><td style="color:var(--ink-2)">Brampton walk-in · Oct 22</td><td class="r money">$18.60</td><td class="r money">$39.00</td><td class="r num" style="color:var(--bad)">39d</td><td class="r rowact"><svg class="i"><use href="#dots"/></svg></td></tr>
+          <tr><td><input type="checkbox"></td><td class="part"><b>iPhone 14 Pro · Charging port</b><span class="mono">#10014</span></td><td><span class="grade">C</span></td><td><span class="badge">Scrapped</span></td><td class="mono" style="color:var(--ink-3)">—</td><td style="color:var(--ink-2)">Brampton walk-in · Oct 22</td><td class="r money" style="color:var(--ink-3)">$0.00</td><td class="r money" style="color:var(--ink-3)">—</td><td class="r num" style="color:var(--ink-3)">—</td><td class="r rowact"><svg class="i"><use href="#dots"/></svg></td></tr>
+        </tbody></table>
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-top:1px solid var(--line-2);color:var(--ink-3);font-size:12px"><span>Showing 8 of 64 · iPhone 14 Pro, in stock</span><span style="display:flex;gap:6px"><button class="btn sm">Previous</button><button class="btn sm">Next</button></span></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- =================================================================== -->
+<div class="frame-label">4 · Sell on a phone</div>
+<div class="wrap">
+  <div class="phone">
+    <div class="top"><h1>Sell</h1><div class="sp"></div><button class="btn sm"><svg class="i"><use href="#pause"/></svg>2</button></div>
+    <div class="content">
+      <div class="scan"><svg class="i" style="width:20px;height:20px;color:var(--ink)"><use href="#scan"/></svg>Scan or type SKU #</div>
+      <div class="cats" style="overflow:hidden"><span class="on">Quick add</span><span>Screens</span><span>Cables</span><span>Batteries</span></div>
+      <div class="tiles">
+        <div class="tile"><div class="no">#10031</div><div class="nm">NEXOM USB-C 1m</div><div class="bt"><span class="pr money">$16.95</span><span class="st">84</span></div></div>
+        <div class="tile"><div class="no">#10032</div><div class="nm">NEXOM 20W adapter</div><div class="bt"><span class="pr money">$24.95</span><span class="st">41</span></div></div>
+        <div class="tile"><div class="no">#10005</div><div class="nm">iPhone 14 Pro Battery</div><div class="bt"><span class="pr money">$35.00</span><span class="st">42</span></div></div>
+        <div class="tile"><div class="no">#10006</div><div class="nm">iPhone 13 Screen</div><div class="bt"><span class="pr money">$63.00</span><span class="st low">6 left</span></div></div>
+      </div>
+      <div class="sect"><h4>Cart · 4 items</h4><button class="btn ghost sm">Walk-in</button></div>
+      <div class="panel">
+        <div class="ln" style="padding:10px 12px"><div class="nm">iPhone 14 Pro Screen</div><div class="pr money">$308.00</div><div class="mt"><span class="grade">A</span><span class="mono">#10001</span></div></div>
+        <div class="ln" style="padding:10px 12px;border-bottom:0"><div class="nm">NEXOM USB-C 1m</div><div class="pr money">$33.90</div><div class="mt"><span class="qty"><i>−</i><b>2</b><i>+</i></span></div></div>
+      </div>
+    </div>
+    <div class="pbar"><div class="row"><div class="sum"><small>Total incl. HST</small><b class="money">$377.71</b></div><button class="charge">Charge</button></div></div>
+    <div class="tabbar">
+      <span><svg class="i"><use href="#home"/></svg>Home</span><span class="on"><svg class="i"><use href="#cart"/></svg>Sell</span><span><svg class="i"><use href="#box"/></svg>Stock</span><span><svg class="i"><use href="#phone"/></svg>Phones</span><span><svg class="i"><use href="#dots"/></svg>More</span>
+    </div>
+  </div>
+  <div class="notes">
+    <h2>What this reference is for</h2>
+    <ul>
+      <li>It's a <b>visual target</b>, not code to copy. Match the look, density and hierarchy using the app's own React components and Tailwind.</li>
+      <li>Sample data is illustrative. Every number on a real screen comes from the existing callables and reads.</li>
+      <li>Dark mode: open this file with the OS in dark mode to see the dark tokens.</li>
+    </ul>
+  </div>
+</div>
+
+</body>
+</html>
