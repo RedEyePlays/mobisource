@@ -1,12 +1,20 @@
 import { resolveLinePrice } from './resolveLinePrice'
-import { skuLabel } from '../lib/labels'
-import EmptyState from '../components/EmptyState'
-import Money from '../components/Money'
+import { accessoryCategoryLabel, modelLabel, partTypeLabel, skuLabel } from '../lib/labels'
+import { formatMoney } from '../components/Money'
+import { IconClose } from '../components/icons'
 import type { CartLine } from './cart'
 import type { Buyer, Cents } from '../types'
 
 function lineLabel(line: CartLine): string {
-  return skuLabel(line.sku)
+  const sku = line.sku
+  if (sku.kind === 'accessory') return sku.displayName || skuLabel(sku)
+  if (sku.model && sku.partType) return `${modelLabel(sku.model)} ${partTypeLabel(sku.partType)}`
+  return skuLabel(sku)
+}
+
+function lineSub(line: CartLine): string | null {
+  if (line.sku.kind === 'accessory') return line.sku.category ? accessoryCategoryLabel(line.sku.category) : null
+  return null
 }
 
 export default function Cart({
@@ -20,73 +28,65 @@ export default function Cart({
   onRemove: (index: number) => void
   onQtyChange: (skuCode: string, qty: number) => void
 }) {
-  const priced = lines.map((line) => {
-    const unitPrice = resolveLinePrice({ sku: line.sku, buyer, qty: line.qty })
-    return { line, unitPrice, lineTotal: (unitPrice * line.qty) as Cents }
-  })
-  const subtotal = priced.reduce((sum, p) => sum + p.lineTotal, 0) as Cents
-
   if (lines.length === 0) {
-    return <EmptyState message="Cart is empty — scan or search a part to add it." />
+    return (
+      <p className="px-[18px] py-8 text-center text-ink-3">Cart is empty — scan or tap a part to add it.</p>
+    )
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {priced.map(({ line, lineTotal }, i) => (
-        <div key={line.kind === 'item' ? line.itemId : line.skuCode} className="card flex flex-col gap-2 p-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="text-base font-semibold">{lineLabel(line)}</div>
-              <div className="text-muted truncate font-mono text-xs">{line.skuCode}</div>
+    <div>
+      {lines.map((line, i) => {
+        const unitPrice = resolveLinePrice({ sku: line.sku, buyer, qty: line.qty })
+        const lineTotal = (unitPrice * line.qty) as Cents
+        const sub = lineSub(line)
+        return (
+          <div key={line.kind === 'item' ? line.itemId : line.skuCode} className="cart-line">
+            <div className="flex min-w-0 items-center gap-1.5">
+              {line.kind === 'item' && <span className="grade">{line.grade}</span>}
+              <span className="truncate font-medium">{lineLabel(line)}</span>
             </div>
-            <button
-              type="button"
-              onClick={() => onRemove(i)}
-              className="text-danger shrink-0 px-1 text-sm"
-              aria-label={`Remove ${line.skuCode}`}
-            >
-              Remove
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between">
-            {line.kind === 'bulk' ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onQtyChange(line.skuCode, Math.max(1, line.qty - 1))}
-                  className="btn-secondary btn-sm min-h-9 w-9 px-0"
-                  aria-label={`Decrease quantity for ${line.skuCode}`}
-                >
-                  −
-                </button>
-                <span className="num-md w-6 text-center">{line.qty}</span>
-                <button
-                  type="button"
-                  onClick={() => onQtyChange(line.skuCode, line.qty + 1)}
-                  className="btn-secondary btn-sm min-h-9 w-9 px-0"
-                  aria-label={`Increase quantity for ${line.skuCode}`}
-                >
-                  +
-                </button>
-              </div>
-            ) : (
-              <span />
+            <div className="row-span-2 flex flex-col items-end gap-1">
+              <span className="font-semibold tabular-nums">{formatMoney(lineTotal)}</span>
+              {line.qty > 1 && <span className="text-[12px] text-ink-3 tabular-nums">{formatMoney(unitPrice)} ea</span>}
+            </div>
+            <div className="flex min-w-0 items-center gap-2 text-[12px] text-ink-3">
+              {line.kind === 'bulk' && (
+                <span className="qty-stepper">
+                  <button
+                    type="button"
+                    onClick={() => onQtyChange(line.skuCode, Math.max(1, line.qty - 1))}
+                    aria-label={`Decrease quantity for ${line.skuCode}`}
+                  >
+                    −
+                  </button>
+                  <span>{line.qty}</span>
+                  <button
+                    type="button"
+                    onClick={() => onQtyChange(line.skuCode, line.qty + 1)}
+                    aria-label={`Increase quantity for ${line.skuCode}`}
+                  >
+                    +
+                  </button>
+                </span>
+              )}
+              <span className="mono">{line.sku.skuNumber ? `#${line.sku.skuNumber}` : line.skuCode}</span>
+              {sub && <span className="truncate">· {sub}</span>}
+              <button
+                type="button"
+                onClick={() => onRemove(i)}
+                className="ml-auto rounded p-0.5 text-ink-3 hover:text-danger"
+                aria-label={`Remove ${line.skuCode}`}
+              >
+                <IconClose size={14} />
+              </button>
+            </div>
+            {line.kind === 'bulk' && line.qty > line.qtyOnHand && (
+              <p className="col-span-2 text-[12px] text-danger">Only {line.qtyOnHand} in stock as of last check</p>
             )}
-            <Money amount={lineTotal} size="md" />
           </div>
-
-          {line.kind === 'bulk' && line.qty > line.qtyOnHand && (
-            <p className="text-danger text-xs">Only {line.qtyOnHand} in stock as of last check</p>
-          )}
-        </div>
-      ))}
-
-      <div className="card flex items-center justify-between p-4">
-        <span className="section-title">Total</span>
-        <Money amount={subtotal} size="hero" />
-      </div>
-      <p className="text-muted text-xs">Prices shown are an estimate — the real charge is resolved at checkout.</p>
+        )
+      })}
     </div>
   )
 }

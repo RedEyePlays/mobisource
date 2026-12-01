@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore'
+import { collection, doc, getCountFromServer, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { db, functions } from '../firebase'
 import { getOrCreateWalkInBuyer } from './walkInBuyer'
@@ -11,13 +11,14 @@ import { resolveLinePrice } from './resolveLinePrice'
 import { calculateTax } from './calculateTax'
 import { currentTaxRateBps } from './taxRate'
 import type { DatedRate } from './taxRate'
-import { skuLabel } from '../lib/labels'
+import { accessoryCategoryLabel, gradeLabel, modelLabel, partTypeLabel, skuLabel } from '../lib/labels'
 import { buildReceiptFromOrder } from './receiptFromOrder'
 import Cart from './Cart'
 import Receipt from './Receipt'
 import type { ReceiptData } from './Receipt'
 import PageHeader from '../components/PageHeader'
-import Money from '../components/Money'
+import { formatMoney } from '../components/Money'
+import { IconClose, IconPause, IconScan, IconSearch, IconTag } from '../components/icons'
 import { cents } from '../types'
 import type { Buyer, Cents, OrderLine, PaymentMethod, SalesOrder, Sku, StockItem, TaxConfig } from '../types'
 
@@ -56,6 +57,44 @@ const PAYMENT_METHODS: { key: PaymentMethod; label: string }[] = [
 ]
 
 const DISCOUNT_REASONS = ['Price match', 'Manager comp', 'Loyal customer', 'Damaged packaging', 'Other']
+
+const SOURCE_LABEL: Record<string, string> = { PULL: 'Pull', AFT: 'Aftermarket', OEM: 'OEM' }
+
+/** Tile name: "iPhone 14 Pro Screen" for a part, the display name for an accessory. */
+function tileName(sku: Sku): string {
+  if ((sku.kind ?? 'part') === 'accessory') return sku.displayName || skuLabel(sku)
+  if (sku.model && sku.partType) return `${modelLabel(sku.model)} ${partTypeLabel(sku.partType)}`
+  return skuLabel(sku)
+}
+
+/** Tile sub-line: "Grade A · Pull" / "New · Aftermarket" for a part, "Accessory" for an accessory. */
+function tileSub(sku: Sku): string {
+  if ((sku.kind ?? 'part') === 'accessory') return 'Accessory'
+  return [sku.grade ? gradeLabel(sku.grade) : null, sku.source ? (SOURCE_LABEL[sku.source] ?? sku.source) : null]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** Category pill key for a quick-add SKU: its accessory category, or its part type. */
+function tileCategory(sku: Sku): string {
+  return (sku.kind ?? 'part') === 'accessory' ? `ACC-${sku.category ?? 'OTHR'}` : (sku.partType ?? 'OTHER')
+}
+
+function categoryLabel(key: string): string {
+  const label = key.startsWith('ACC-') ? accessoryCategoryLabel(key.slice(4)) : partTypeLabel(key)
+  if (/s$/i.test(label) || key === 'ACC-OTHR') return label
+  return /[^aeiou]y$/i.test(label) ? `${label.slice(0, -1)}ies` : `${label}s`
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el) return false
+  return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)
+}
+
+function ageLabel(days: number): string {
+  return days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`
+}
 
 function formatCents(cents: Cents) {
   return `$${(cents / 100).toFixed(2)}`
@@ -110,7 +149,7 @@ export default function PosScreen() {
   const [saleDiscountReason, setSaleDiscountReason] = useState('')
   const [lineOverrides, setLineOverrides] = useState<Record<string, LineOverrideDraft>>({})
 
-  const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [, setCheckoutOpen] = useState(false)
   const [splitPayment, setSplitPayment] = useState(false)
   const [payments, setPayments] = useState<PaymentEntry[]>([{ method: 'cash', amountStr: '' }])
   const [cashTendered, setCashTendered] = useState('')
@@ -134,6 +173,51 @@ export default function PosScreen() {
   const [taxRates, setTaxRates] = useState<DatedRate[] | null>(null)
 
   const scanInputRef = useRef<HTMLInputElement>(null)
+  const parkedRef = useRef<HTMLDivElement>(null)
+  // Presentation only: which payment method the segmented control has
+  // selected, and the quick-add category pill. Charging still goes through
+  // handleChargeSingle(method) / handleChargeSplit exactly as before.
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('card')
+  const [tileCategoryFilter, setTileCategoryFilter] = useState<string | null>(null)
+  const [tileStock, setTileStock] = useState<Record<string, { qty: number; low: boolean; units: boolean }>>({})
+
+  // `/` focuses the scan bar from anywhere on the screen (not while typing elsewhere).
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !isTypingTarget(e.target)) {
+        e.preventDefault()
+        scanInputRef.current?.focus()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Stock shown on the quick-add tiles (reads only).
+  useEffect(() => {
+    let cancelled = false
+    Promise.all(
+      quickAddSkus.map(async (sku) => {
+        if (sku.trackingMode === 'bulk') {
+          const snap = await getDoc(doc(db, 'bulkStock', sku.skuCode))
+          const qty = snap.exists() ? (snap.data().qtyOnHand as number) : 0
+          const reorder = snap.exists() ? ((snap.data().reorderPoint as number) ?? 0) : 0
+          return [sku.skuCode, { qty, low: qty <= reorder, units: false }] as const
+        }
+        const count = await getCountFromServer(
+          query(collection(db, 'stockItems'), where('skuCode', '==', sku.skuCode), where('status', '==', 'inStock')),
+        )
+        return [sku.skuCode, { qty: count.data().count, low: false, units: true }] as const
+      }),
+    )
+      .then((entries) => {
+        if (!cancelled) setTileStock(Object.fromEntries(entries))
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [quickAddSkus])
 
   useEffect(() => {
     let cancelled = false
@@ -179,6 +263,11 @@ export default function PosScreen() {
     const snap = await getDocs(query(collection(db, 'salesOrders'), where('status', '==', 'quoted')))
     setParkedOrders(snap.docs.map((d) => d.data() as SalesOrder))
   }
+
+  useEffect(() => {
+    void loadAllBuyers().catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -246,8 +335,8 @@ export default function PosScreen() {
   }
 
   useEffect(() => {
-    if (!receipt && !picker) scanInputRef.current?.focus()
-  }, [receipt, picker, cart])
+    if (!receipt && !picker && !resolving) scanInputRef.current?.focus()
+  }, [receipt, picker, cart, resolving])
 
   function cacheSku(sku: Sku) {
     setSkuCache((c) => (c[sku.skuCode] ? c : { ...c, [sku.skuCode]: sku }))
@@ -679,493 +768,601 @@ export default function PosScreen() {
   const paymentsBalanced = splitPayment ? paymentsSum === totalPreview : true
   const hasSomethingToCheckOut = cart.length > 0 || resumedOrder != null
 
+  let taxRatePct: number | null = null
+  if (taxRates) {
+    try {
+      taxRatePct = currentTaxRateBps(taxRates, new Date()) / 100
+    } catch {
+      taxRatePct = null
+    }
+  }
+  const taxable = (buyer.taxStatus ?? 'taxable') === 'taxable'
+  const taxLabel = taxable && taxRatePct != null ? `HST ${taxRatePct}%` : 'Tax'
+  const pricingLabel = buyer.type === 'retail' ? 'Retail pricing' : `${buyer.tier} tier`
+  const itemCount = resumedOrder
+    ? resumedOrder.lines.reduce((sum, line) => sum + line.qty, 0)
+    : cart.reduce((sum, line) => sum + line.qty, 0)
+  const subtotalShown = resumedOrder ? resumedOrder.subtotal : subtotalPreview
+  const taxShown = resumedOrder ? resumedOrder.tax : previewTax
+  const chargeDisabled = charging || !hasSomethingToCheckOut || (splitPayment && !paymentsBalanced)
+  const buyerNameById = new Map((allBuyers ?? []).map((b) => [b.buyerId, b.name]))
+
+  function charge() {
+    if (splitPayment) void handleChargeSplit()
+    else void handleChargeSingle(payMethod)
+  }
+
+  function toggleSplit() {
+    if (!splitPayment) setPayments([{ method: payMethod, amountStr: (totalPreview / 100).toFixed(2) }])
+    setSplitPayment(!splitPayment)
+  }
+
+  function openBuyerPicker() {
+    setBuyerPickerOpen((v) => !v)
+    void loadAllBuyers()
+  }
+
+  const narrowScreen = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 639px)').matches
+  const categories = Array.from(new Set(quickAddSkus.map(tileCategory))).sort()
+  const visibleTiles = tileCategoryFilter ? quickAddSkus.filter((s) => tileCategory(s) === tileCategoryFilter) : quickAddSkus
+  const paymentOptions = [...PAYMENT_METHODS].sort((x, y) => (x.key === 'card' ? -1 : y.key === 'card' ? 1 : 0))
+
   return (
-    <div className="mx-auto max-w-5xl p-4 pb-40 sm:p-6 lg:pb-6">
-      <PageHeader title="Sell" />
+    <div className="flex-1 lg:grid lg:grid-cols-[minmax(0,1fr)_400px]">
+      <PageHeader
+        title="Sell"
+        action={
+          parkedOrders.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => parkedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+              className="btn-secondary max-sm:btn-sm"
+            >
+              <IconPause />
+              <span className="hidden sm:inline">Parked ·</span> {parkedOrders.length}
+            </button>
+          ) : undefined
+        }
+      />
 
-      {parkedMessage && (
-        <p className="banner-success mb-4">
-          {parkedMessage}{' '}
-          <button type="button" className="underline" onClick={() => setParkedMessage('')}>
-            Dismiss
-          </button>
-        </p>
-      )}
+      {/* Left: scan, categories, quick-add tiles, parked sales */}
+      <div className="min-w-0 px-4 pt-3.5 sm:px-6 sm:pt-5 lg:pb-6">
+        {parkedMessage && (
+          <p className="banner-success mb-3">
+            {parkedMessage}{' '}
+            <button type="button" className="underline" onClick={() => setParkedMessage('')}>
+              Dismiss
+            </button>
+          </p>
+        )}
+        {resumeError && <p className="banner-danger mb-3">{resumeError}</p>}
 
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-        {/* Left pane: buyer, parked sales, quick-add, scan/search */}
-        <div className="flex flex-col gap-4 lg:w-[360px] lg:shrink-0">
-          <div className="card p-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="eyebrow">Buyer</p>
-                <p className="text-base font-semibold">{buyer.name}</p>
-                <p className="text-muted text-sm">
-                  {buyer.type === 'retail' ? 'Retail pricing' : `${buyer.tier} tier`}
+        {resumedOrder ? (
+          <div className="banner-info flex flex-wrap items-center justify-between gap-2">
+            <span>Resuming a parked sale — its lines are in the cart. Charge it, or cancel it.</span>
+            <button
+              type="button"
+              disabled={cancellingResumed}
+              onClick={() => void handleCancelResumed()}
+              className="btn-secondary btn-sm"
+            >
+              {cancellingResumed ? '…' : 'Cancel parked sale'}
+            </button>
+          </div>
+        ) : (
+          <>
+            <form onSubmit={handleScanSubmit} className="scan-bar max-sm:h-12">
+              <span className="text-ink">
+                <IconScan size={20} />
+              </span>
+              <input
+                ref={scanInputRef}
+                value={scanValue}
+                onChange={(e) => setScanValue(e.target.value)}
+                placeholder={narrowScreen ? 'Scan or type SKU #' : 'Scan a label or barcode, or type a SKU number…'}
+                aria-label="Scan or type a SKU number"
+                autoFocus
+                readOnly={resolving}
+                className="max-sm:text-[14px]"
+              />
+              {resolving ? (
+                <span className="spinner" />
+              ) : (
+                <span className="hidden items-center gap-1.5 text-[12px] whitespace-nowrap text-ink-3 sm:flex">
+                  <kbd className="kbd">/</kbd> to focus
+                </span>
+              )}
+            </form>
+
+            {scanError && <p className="banner-danger mt-2">{scanError}</p>}
+
+            {picker && (
+              <div className="panel mt-3 p-3">
+                <p className="mb-2">
+                  More than one <span className="mono">{picker.sku.skuNumber ? `#${picker.sku.skuNumber}` : picker.sku.skuCode}</span>{' '}
+                  {tileName(picker.sku)} in stock — pick the unit:
                 </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setBuyerPickerOpen((v) => !v)
-                  void loadAllBuyers()
-                }}
-                className="btn-secondary btn-sm"
-              >
-                Change buyer
-              </button>
-            </div>
-            {buyerPickerOpen && (
-              <div className="mt-3 flex flex-col gap-2">
-                <input
-                  value={buyerQuery}
-                  onChange={(e) => setBuyerQuery(e.target.value)}
-                  placeholder="Search buyers"
-                  className="input min-h-9 py-1 text-sm"
-                />
-                <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
-                  {walkInBuyer && (
+                <div className="flex flex-wrap gap-2">
+                  {picker.items.map((item) => (
                     <button
+                      key={item.itemId}
                       type="button"
-                      onClick={() => selectBuyer(walkInBuyer)}
-                      className="card active:bg-panel-2 px-2 py-1.5 text-left text-sm"
+                      onClick={() => {
+                        addItem(item, picker.sku)
+                        setPicker(null)
+                      }}
+                      className="btn-secondary"
                     >
-                      Walk-in (retail)
+                      <span className="grade">{item.grade}</span>
+                      <span className="mono">{item.location ? `${item.itemId} · ${item.location}` : item.itemId}</span>
                     </button>
-                  )}
-                  {(allBuyers ?? [])
-                    .filter((b) => b.name.toLowerCase().includes(buyerQuery.trim().toLowerCase()))
-                    .slice(0, 20)
-                    .map((b) => (
-                      <button
-                        type="button"
-                        key={b.buyerId}
-                        onClick={() => selectBuyer(b)}
-                        className="card active:bg-panel-2 px-2 py-1.5 text-left text-sm"
-                      >
-                        {b.name} ({b.tier})
-                      </button>
-                    ))}
+                  ))}
+                  <button type="button" onClick={() => setPicker(null)} className="btn-ghost">
+                    Cancel
+                  </button>
                 </div>
               </div>
             )}
-          </div>
 
-          {resumeError && <p className="banner-danger">{resumeError}</p>}
-
-          {resumedOrder && (
-            <div className="card flex flex-col gap-2 p-3">
-              <p className="eyebrow">Resuming parked sale</p>
-              <div className="table-wrap">
-                <table className="table-base">
-                  <thead>
-                    <tr>
-                      <th>SKU</th>
-                      <th>Qty</th>
-                      <th>Price</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {resumedOrder.lines.map((line, i) => (
-                      <tr key={`${line.skuCode}-${i}`}>
-                        <td className="font-mono text-sm">{line.skuCode}</td>
-                        <td>{line.qty}</td>
-                        <td className="num-md">{formatCents(cents(line.unitPrice * line.qty))}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            <div className="mt-4 mb-3 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {quickAddSkus.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setTileCategoryFilter(null)}
+                    className={tileCategoryFilter == null ? 'chip-on' : 'chip-off'}
+                  >
+                    Quick add
+                  </button>
+                  {categories.map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setTileCategoryFilter(key)}
+                      className={tileCategoryFilter === key ? 'chip-on' : 'chip-off'}
+                    >
+                      {categoryLabel(key)}
+                    </button>
+                  ))}
+                </>
+              )}
               <button
                 type="button"
-                disabled={cancellingResumed}
-                onClick={() => void handleCancelResumed()}
-                className="btn-secondary btn-sm self-start"
+                onClick={() => setSearchOpen((v) => !v)}
+                className={`ml-auto shrink-0 gap-1 ${searchOpen ? 'chip-on' : 'chip-off'}`}
               >
-                {cancellingResumed ? '…' : 'Cancel parked sale'}
+                <IconSearch size={14} />
+                Search
               </button>
             </div>
-          )}
 
-          {!resumedOrder && parkedOrders.length > 0 && (
-            <div className="card flex flex-col gap-2 p-3">
-              <p className="eyebrow">Parked sales</p>
-              <div className="table-wrap">
-                <table className="table-base">
-                  <thead>
-                    <tr>
-                      <th>Age</th>
-                      <th>Items</th>
-                      <th>Total</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {parkedOrders.map((order) => (
-                      <tr key={order.orderId}>
-                        <td className={parkedAgeDays(order) >= 7 ? 'text-danger' : undefined}>
-                          {parkedAgeDays(order)}d
-                        </td>
-                        <td>{order.lines.reduce((sum, line) => sum + line.qty, 0)}</td>
-                        <td className="num-md">{formatCents(order.total)}</td>
-                        <td>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              disabled={resumingOrderId === order.orderId}
-                              onClick={() => void loadResumeOrder(order.orderId)}
-                              className="btn-secondary btn-sm"
-                            >
-                              {resumingOrderId === order.orderId ? '…' : 'Resume'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={cancellingParkedId === order.orderId}
-                              onClick={() => void handleCancelParked(order.orderId)}
-                              className="btn-secondary btn-sm"
-                            >
-                              {cancellingParkedId === order.orderId ? '…' : 'Cancel'}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* Quick-add */}
-          {!resumedOrder && quickAddSkus.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {quickAddSkus.map((sku) => (
-                <button
-                  key={sku.skuCode}
-                  type="button"
-                  onClick={() => void handleQuickAdd(sku)}
-                  className="btn-secondary px-4 py-3 text-base"
-                >
-                  {skuLabel(sku)}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {!resumedOrder && (
-            <div className="card flex flex-col gap-2 p-3">
-              {/* Scan */}
-              <form onSubmit={handleScanSubmit} className="flex gap-2">
+            {searchOpen && (
+              <div className="panel mb-3 p-3">
                 <input
-                  ref={scanInputRef}
-                  value={scanValue}
-                  onChange={(e) => setScanValue(e.target.value)}
-                  placeholder="Scan a label, barcode, or type a SKU number…"
+                  value={searchQuery}
+                  onChange={(e) => void handleSearchChange(e.target.value)}
+                  placeholder="Search by SKU code, number, or name"
                   autoFocus
                   className="input"
-                  disabled={resolving}
                 />
-                <button type="submit" disabled={resolving} className="btn-primary">
-                  {resolving ? '…' : 'Add'}
-                </button>
-              </form>
-              <button type="button" onClick={() => setSearchOpen((v) => !v)} className="text-muted self-start text-sm">
-                {searchOpen ? 'Hide search' : 'Search SKUs manually'}
-              </button>
-              {scanError && <p className="banner-danger">{scanError}</p>}
-
-              {searchOpen && (
-                <div className="flex flex-col gap-2 border-t border-line-2 pt-2">
-                  <input
-                    value={searchQuery}
-                    onChange={(e) => void handleSearchChange(e.target.value)}
-                    placeholder="Search by SKU code, number, or name"
-                    autoFocus
-                    className="input"
-                  />
-                  <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+                {searchResults.length > 0 && (
+                  <div className="mt-2 flex max-h-56 flex-col overflow-y-auto">
                     {searchResults.map((sku) => (
                       <button
                         key={sku.skuCode}
                         type="button"
                         onClick={() => void handleSearchPick(sku)}
-                        className="card active:bg-panel-2 px-2 py-1.5 text-left"
+                        className="flex items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-panel-2"
                       >
-                        <div className="font-mono text-sm">
-                          #{sku.skuNumber ?? '—'} · {sku.skuCode}
-                        </div>
-                        <div className="text-muted text-xs">{skuLabel(sku)}</div>
+                        <span className="mono w-14 shrink-0">#{sku.skuNumber ?? '—'}</span>
+                        <span className="min-w-0 flex-1 truncate">{tileName(sku)}</span>
+                        <span className="text-[12px] text-ink-3">{tileSub(sku)}</span>
                       </button>
                     ))}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+            )}
 
-              {picker && (
-                <div className="flex flex-col gap-2 border-t border-line-2 pt-2">
-                  <p className="text-sm">Multiple {picker.sku.skuCode} in stock — pick one:</p>
-                  <div className="flex flex-col gap-1">
-                    {picker.items.map((item) => (
-                      <button
-                        key={item.itemId}
-                        type="button"
-                        onClick={() => {
-                          addItem(item, picker.sku)
-                          setPicker(null)
-                        }}
-                        className="card active:bg-panel-2 px-2 py-1.5 text-left text-sm"
-                      >
-                        Grade {item.grade} · {item.itemId}
-                      </button>
-                    ))}
-                  </div>
-                  <button type="button" onClick={() => setPicker(null)} className="text-muted self-start text-sm">
-                    Cancel
-                  </button>
+            {visibleTiles.length > 0 && (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+                {visibleTiles.map((sku) => {
+                  const stock = tileStock[sku.skuCode]
+                  return (
+                    <button
+                      key={sku.skuCode}
+                      type="button"
+                      onClick={() => void handleQuickAdd(sku)}
+                      className="tile max-sm:min-h-[92px]"
+                    >
+                      <span className="tile-no">{sku.skuNumber ? `#${sku.skuNumber}` : sku.skuCode}</span>
+                      <span className="tile-name">{tileName(sku)}</span>
+                      <span className="tile-sub max-sm:hidden">{tileSub(sku)}</span>
+                      <span className="tile-foot">
+                        <span className="tile-price">{formatMoney(resolveLinePrice({ sku, buyer, qty: 1 }))}</span>
+                        {stock && (
+                          <span className={stock.low ? 'tile-stock-low' : 'tile-stock'}>
+                            {stock.low ? `${stock.qty} left` : stock.units ? `${stock.qty} unit${stock.qty === 1 ? '' : 's'}` : stock.qty}
+                            {!stock.low && !stock.units && <span className="max-sm:hidden"> in stock</span>}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {parkedOrders.length > 0 && (
+              <div ref={parkedRef}>
+                <h4 className="eyebrow mt-5 mb-2.5">Parked sales</h4>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {parkedOrders.map((order) => {
+                    const items = order.lines.reduce((sum, line) => sum + line.qty, 0)
+                    const age = parkedAgeDays(order)
+                    const name =
+                      walkInBuyer && order.buyerId === walkInBuyer.buyerId
+                        ? 'Walk-in'
+                        : (buyerNameById.get(order.buyerId) ?? 'Buyer')
+                    return (
+                      <div key={order.orderId} className="panel flex items-center gap-3 rounded-[10px] px-3 py-2.5">
+                        <span className="att-icon bg-brand-soft text-brand-text">
+                          <IconPause />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{name}</span>
+                          <span className={`block truncate text-[12px] ${age >= 7 ? 'text-danger' : 'text-ink-3'}`}>
+                            {items} item{items === 1 ? '' : 's'} · {ageLabel(age)}
+                          </span>
+                        </span>
+                        <span className="font-semibold tabular-nums">{formatCents(order.total)}</span>
+                        <span className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            disabled={resumingOrderId === order.orderId}
+                            onClick={() => void loadResumeOrder(order.orderId)}
+                            className="btn-secondary btn-sm"
+                          >
+                            {resumingOrderId === order.orderId ? '…' : 'Resume'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cancellingParkedId === order.orderId}
+                            onClick={() => void handleCancelParked(order.orderId)}
+                            className="overflow-menu-trigger"
+                            aria-label="Cancel parked sale"
+                            title="Cancel parked sale"
+                          >
+                            {cancellingParkedId === order.orderId ? '…' : <IconClose size={14} />}
+                          </button>
+                        </span>
+                      </div>
+                    )
+                  })}
                 </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Phone/tablet: the cart sits inline, under the tiles */}
+        <div className="mt-5 mb-2.5 flex items-center justify-between lg:hidden">
+          <h4 className="eyebrow">
+            Cart · {itemCount} item{itemCount === 1 ? '' : 's'}
+          </h4>
+          <button type="button" onClick={openBuyerPicker} className="btn-ghost btn-sm">
+            {buyer.name}
+          </button>
+        </div>
+      </div>
+
+      {/* Cart: a full-height 400px column on desktop, an inline panel below it */}
+      <aside className="mx-4 mb-[150px] flex flex-col overflow-hidden rounded-panel border border-line bg-panel sm:mx-6 sm:mb-[92px] lg:sticky lg:top-[56px] lg:m-0 lg:h-[calc(100vh-56px)] lg:rounded-none lg:border-0 lg:border-l">
+        <div className="hidden items-center gap-2.5 border-b border-line-2 px-[18px] py-3.5 lg:flex">
+          <span className="avatar border border-line bg-panel-2 text-ink-2">{buyer.name.slice(0, 1).toUpperCase()}</span>
+          <span className="min-w-0 flex-1">
+            <b className="block truncate font-semibold">{buyer.name}</b>
+            <small className="block text-[12px] text-ink-3">
+              {pricingLabel} · {taxLabel}
+            </small>
+          </span>
+          <button type="button" onClick={openBuyerPicker} className="btn-secondary btn-sm">
+            Change
+          </button>
+        </div>
+
+        {buyerPickerOpen && (
+          <div className="flex flex-col gap-2 border-b border-line-2 px-[18px] py-3">
+            <input
+              value={buyerQuery}
+              onChange={(e) => setBuyerQuery(e.target.value)}
+              placeholder="Search buyers"
+              className="input"
+              autoFocus
+            />
+            <div className="flex max-h-44 flex-col overflow-y-auto">
+              {walkInBuyer && (
+                <button
+                  type="button"
+                  onClick={() => selectBuyer(walkInBuyer)}
+                  className="rounded-md px-2 py-1.5 text-left hover:bg-panel-2"
+                >
+                  Walk-in <span className="text-ink-3">· retail</span>
+                </button>
               )}
+              {(allBuyers ?? [])
+                .filter((b) => walkInBuyer == null || b.buyerId !== walkInBuyer.buyerId)
+                .filter((b) => b.name.toLowerCase().includes(buyerQuery.trim().toLowerCase()))
+                .slice(0, 20)
+                .map((b) => (
+                  <button
+                    type="button"
+                    key={b.buyerId}
+                    onClick={() => selectBuyer(b)}
+                    className="rounded-md px-2 py-1.5 text-left hover:bg-panel-2"
+                  >
+                    {b.name} <span className="text-ink-3">· {b.tier}</span>
+                  </button>
+                ))}
+            </div>
+          </div>
+        )}
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {resumedOrder ? (
+            resumedOrder.lines.map((line, i) => (
+              <div key={`${line.skuCode}-${i}`} className="cart-line">
+                <div className="truncate font-medium">{line.skuCode}</div>
+                <div className="row-span-2 text-right font-semibold tabular-nums">
+                  {formatCents(cents(line.unitPrice * line.qty))}
+                  {line.qty > 1 && (
+                    <span className="block text-[12px] font-normal text-ink-3">{formatCents(line.unitPrice)} ea</span>
+                  )}
+                </div>
+                <div className="text-[12px] text-ink-3">Qty {line.qty}</div>
+              </div>
+            ))
+          ) : (
+            <Cart lines={cart} buyer={buyer} onRemove={removeLine} onQtyChange={changeQty} />
+          )}
+
+          {discountOpen && cart.length > 0 && !resumedOrder && (
+            <div className="flex flex-col gap-3 border-b border-line-2 px-[18px] py-3">
+              <p className="section-title">Line price overrides</p>
+              {cart.map((line) => {
+                const key = cartLineKey(line)
+                const override = lineOverrides[key]
+                return (
+                  <div key={key} className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate">{tileName(line.sku)}</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="New price"
+                      value={override?.unitPriceStr ?? ''}
+                      onChange={(e) => setLineOverride(key, { unitPriceStr: e.target.value })}
+                      className="input w-24"
+                    />
+                    {override && override.unitPriceStr.trim() !== '' && (
+                      <>
+                        <select
+                          value={override.reason}
+                          onChange={(e) => setLineOverride(key, { reason: e.target.value })}
+                          className="select w-auto"
+                        >
+                          <option value="">Reason…</option>
+                          {DISCOUNT_REASONS.map((r) => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </select>
+                        <button type="button" onClick={() => clearLineOverride(key)} className="btn-ghost btn-sm">
+                          Clear
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )
+              })}
+
+              <p className="section-title">Whole-sale discount</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={saleDiscountType}
+                  onChange={(e) => setSaleDiscountType(e.target.value as 'amount' | 'percent')}
+                  className="select w-auto"
+                >
+                  <option value="amount">$ off</option>
+                  <option value="percent">% off</option>
+                </select>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={saleDiscountValue}
+                  onChange={(e) => setSaleDiscountValue(e.target.value)}
+                  className="input w-24"
+                  placeholder={saleDiscountType === 'amount' ? '10.00' : '10'}
+                />
+                {saleDiscountValue.trim() !== '' && (
+                  <select
+                    value={saleDiscountReason}
+                    onChange={(e) => setSaleDiscountReason(e.target.value)}
+                    className="select w-auto"
+                  >
+                    <option value="">Reason…</option>
+                    {DISCOUNT_REASONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
             </div>
           )}
         </div>
 
-        {/* Right pane: cart + discounts */}
-        <div className="min-w-0 flex-1">
-          {!resumedOrder && (
-            <>
-              <Cart lines={cart} buyer={buyer} onRemove={removeLine} onQtyChange={changeQty} />
-
-              {cart.length > 0 && (
-                <>
-                  <button type="button" onClick={() => setDiscountOpen((v) => !v)} className="text-muted mt-3 text-sm">
-                    {discountOpen ? 'Hide discounts' : 'Apply a discount'}
-                  </button>
-
-                  {discountOpen && (
-                    <div className="card mt-2 flex flex-col gap-3 p-3">
-                      <p className="section-title">Line overrides</p>
-                      {cart.map((line) => {
-                        const key = cartLineKey(line)
-                        const override = lineOverrides[key]
-                        return (
-                          <div key={key} className="flex items-center gap-2">
-                            <span className="min-w-0 flex-1 truncate text-sm">{skuLabel(line.sku)}</span>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              placeholder="New price"
-                              value={override?.unitPriceStr ?? ''}
-                              onChange={(e) => setLineOverride(key, { unitPriceStr: e.target.value })}
-                              className="input min-h-9 w-24 py-1 text-sm"
-                            />
-                            {override && override.unitPriceStr.trim() !== '' && (
-                              <>
-                                <select
-                                  value={override.reason}
-                                  onChange={(e) => setLineOverride(key, { reason: e.target.value })}
-                                  className="select min-h-9 py-1 text-sm"
-                                >
-                                  <option value="">Reason…</option>
-                                  {DISCOUNT_REASONS.map((r) => (
-                                    <option key={r} value={r}>
-                                      {r}
-                                    </option>
-                                  ))}
-                                </select>
-                                <button
-                                  type="button"
-                                  onClick={() => clearLineOverride(key)}
-                                  className="text-danger text-xs"
-                                >
-                                  Clear
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        )
-                      })}
-
-                      <p className="section-title">Whole-sale discount</p>
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={saleDiscountType}
-                          onChange={(e) => setSaleDiscountType(e.target.value as 'amount' | 'percent')}
-                          className="select min-h-9 py-1 text-sm"
-                        >
-                          <option value="amount">$ off</option>
-                          <option value="percent">% off</option>
-                        </select>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={saleDiscountValue}
-                          onChange={(e) => setSaleDiscountValue(e.target.value)}
-                          className="input min-h-9 w-24 py-1 text-sm"
-                          placeholder={saleDiscountType === 'amount' ? '10.00' : '10'}
-                        />
-                        {saleDiscountValue.trim() !== '' && (
-                          <select
-                            value={saleDiscountReason}
-                            onChange={(e) => setSaleDiscountReason(e.target.value)}
-                            className="select min-h-9 py-1 text-sm"
-                          >
-                            <option value="">Reason…</option>
-                            {DISCOUNT_REASONS.map((r) => (
-                              <option key={r} value={r}>
-                                {r}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </>
+        {/* Totals, payment and Charge — pinned to the bottom of the cart column */}
+        <div className="border-t border-line bg-panel-2 px-[18px] py-3.5">
+          <div className="flex justify-between py-[3px] text-ink-2">
+            <span>
+              Subtotal · {itemCount} item{itemCount === 1 ? '' : 's'}
+            </span>
+            <span className="tabular-nums">{formatMoney(subtotalShown)}</span>
+          </div>
+          {!resumedOrder && saleDiscountPreview > 0 && (
+            <div className="flex justify-between py-[3px] font-medium text-ok-ink">
+              <span>Discount{saleDiscountReason ? ` · ${saleDiscountReason}` : ''}</span>
+              <span className="tabular-nums">−{formatMoney(cents(saleDiscountPreview))}</span>
+            </div>
           )}
+          <div className="flex justify-between py-[3px] text-ink-2">
+            <span>{taxLabel}</span>
+            <span className="tabular-nums">{formatMoney(taxShown)}</span>
+          </div>
+          <div className="mt-2 hidden border-t border-dashed border-line pt-2.5 font-semibold lg:block">Total</div>
+          <div className="num-total mt-0.5 mb-3 hidden text-right lg:block">{formatMoney(totalPreview)}</div>
+          <p className="mt-1 mb-2.5 text-[11.5px] text-ink-3 lg:hidden">Prices are an estimate until checkout.</p>
 
           {belowCostConfirm && (
-            <p className="banner-danger mt-3 text-sm">
+            <p className="banner-danger mb-2">
               {belowCostConfirm.skuCodes.join(', ')} {belowCostConfirm.skuCodes.length > 1 ? 'are' : 'is'} priced below
               cost on this sale — tapping Charge again confirms that's intentional.
             </p>
           )}
+          {checkoutError && <p className="banner-danger mb-2">{checkoutError}</p>}
 
-          {hasSomethingToCheckOut && (
-            <div className="action-bar lg:sticky lg:bottom-4 lg:mt-4 lg:rounded-2xl lg:border lg:border-line lg:bg-panel lg:p-4 lg:shadow-lg lg:backdrop-blur-none dark:lg:border-line dark:lg:bg-panel">
-              <div className="mx-auto max-w-2xl lg:mx-0 lg:max-w-none">
-                {checkoutError && <p className="banner-danger mb-2">{checkoutError}</p>}
-                {!checkoutOpen ? (
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1">
-                      <p className="eyebrow">Total</p>
-                      <Money amount={totalPreview} size="hero" />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCheckoutOpen(true)
-                        setPayments([{ method: 'cash', amountStr: (totalPreview / 100).toFixed(2) }])
-                      }}
-                      className="btn-primary flex-1 text-lg"
-                    >
-                      Charge
-                    </button>
-                    {!resumedOrder && (
-                      <button
-                        type="button"
-                        disabled={parking}
-                        onClick={() => void handlePark()}
-                        className="btn-secondary"
-                      >
-                        {parking ? '…' : 'Park'}
-                      </button>
-                    )}
-                  </div>
-                ) : (
-              <div className="flex flex-col gap-2">
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={splitPayment}
-                    onChange={(e) => setSplitPayment(e.target.checked)}
-                    className="checkbox"
-                  />
-                  Split payment across methods
-                </label>
-
-                {!splitPayment ? (
-                  <>
-                    <label className="field">
-                      Cash tendered (optional — shows change due)
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={cashTendered}
-                        onChange={(e) => setCashTendered(e.target.value)}
-                        className="input"
-                        placeholder={(totalPreview / 100).toFixed(2)}
-                      />
-                    </label>
-                    {cashTendered.trim() !== '' && (
-                      <p className="text-muted text-sm">
-                        Change due:{' '}
-                        {formatCents(cents(Math.max(0, Math.round(Number(cashTendered) * 100) - totalPreview)))}
-                      </p>
-                    )}
-                    <div className="flex gap-2">
-                      {PAYMENT_METHODS.map((pm) => (
-                        <button
-                          key={pm.key}
-                          type="button"
-                          disabled={charging}
-                          onClick={() => void handleChargeSingle(pm.key)}
-                          className="btn-primary flex-1"
-                        >
-                          {pm.label}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    {payments.map((p, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <select
-                          value={p.method}
-                          onChange={(e) => updatePaymentRow(i, { method: e.target.value as PaymentMethod })}
-                          className="select min-h-9 py-1 text-sm"
-                        >
-                          {PAYMENT_METHODS.map((pm) => (
-                            <option key={pm.key} value={pm.key}>
-                              {pm.label}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={p.amountStr}
-                          onChange={(e) => updatePaymentRow(i, { amountStr: e.target.value })}
-                          className="input min-h-9 flex-1 py-1 text-sm"
-                          placeholder="0.00"
-                        />
-                        {payments.length > 1 && (
-                          <button type="button" onClick={() => removePaymentRow(i)} className="text-danger text-xs">
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                    <button type="button" onClick={addPaymentRow} className="text-muted text-left text-sm">
-                      + Add payment method
-                    </button>
-                    <p className={paymentsBalanced ? 'text-muted text-sm' : 'text-danger text-sm'}>
-                      {formatCents(cents(paymentsSum))} of {formatCents(totalPreview)}
-                    </p>
-                    <button
-                      type="button"
-                      disabled={charging || !paymentsBalanced}
-                      onClick={() => void handleChargeSplit()}
-                      className="btn-primary btn-block"
-                    >
-                      {charging ? '…' : 'Charge'}
-                    </button>
-                  </>
-                )}
-
-                <button type="button" onClick={() => setCheckoutOpen(false)} className="text-muted text-sm">
-                  Back
-                </button>
+          {!splitPayment ? (
+            <>
+              <div className="mb-2.5 grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Payment method">
+                {paymentOptions.map((pm) => (
+                  <button
+                    key={pm.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={payMethod === pm.key}
+                    onClick={() => setPayMethod(pm.key)}
+                    className={payMethod === pm.key ? 'pay-option-on' : 'pay-option'}
+                  >
+                    {pm.label}
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
+              {payMethod === 'cash' && (
+                <div className="mb-2.5 flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={cashTendered}
+                    onChange={(e) => setCashTendered(e.target.value)}
+                    className="input flex-1"
+                    placeholder={`Cash tendered · ${(totalPreview / 100).toFixed(2)}`}
+                    aria-label="Cash tendered (optional — shows change due)"
+                  />
+                  {cashTendered.trim() !== '' && (
+                    <span className="shrink-0 text-ink-2">
+                      Change{' '}
+                      <b className="tabular-nums">
+                        {formatCents(cents(Math.max(0, Math.round(Number(cashTendered) * 100) - totalPreview)))}
+                      </b>
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="mb-2.5 flex flex-col gap-2">
+              {payments.map((p, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <select
+                    value={p.method}
+                    onChange={(e) => updatePaymentRow(i, { method: e.target.value as PaymentMethod })}
+                    className="select w-auto"
+                  >
+                    {PAYMENT_METHODS.map((pm) => (
+                      <option key={pm.key} value={pm.key}>
+                        {pm.label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={p.amountStr}
+                    onChange={(e) => updatePaymentRow(i, { amountStr: e.target.value })}
+                    className="input flex-1"
+                    placeholder="0.00"
+                  />
+                  {payments.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removePaymentRow(i)}
+                      className="overflow-menu-trigger"
+                      aria-label="Remove payment"
+                    >
+                      <IconClose size={14} />
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div className="flex items-center justify-between">
+                <button type="button" onClick={addPaymentRow} className="btn-ghost btn-sm -ml-2">
+                  + Add payment method
+                </button>
+                <span className={`tabular-nums ${paymentsBalanced ? 'text-ink-3' : 'text-danger'}`}>
+                  {formatCents(cents(paymentsSum))} of {formatCents(totalPreview)}
+                </span>
+              </div>
             </div>
           )}
+
+          <button type="button" disabled={chargeDisabled} onClick={charge} className="charge-btn hidden lg:flex">
+            {charging ? 'Charging…' : `Charge ${formatMoney(totalPreview)}`}
+          </button>
+
+          <div className="mt-2.5 flex justify-between">
+            <button
+              type="button"
+              disabled={cart.length === 0 || resumedOrder != null}
+              onClick={() => setDiscountOpen((v) => !v)}
+              className="btn-ghost btn-sm"
+            >
+              <IconTag />
+              Discount
+            </button>
+            <button type="button" disabled={!hasSomethingToCheckOut} onClick={toggleSplit} className="btn-ghost btn-sm">
+              {splitPayment ? 'Single payment' : 'Split payment'}
+            </button>
+            {!resumedOrder && (
+              <button
+                type="button"
+                disabled={parking || cart.length === 0}
+                onClick={() => void handlePark()}
+                className="btn-ghost btn-sm"
+              >
+                <IconPause />
+                {parking ? '…' : 'Park'}
+              </button>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Below desktop: total + Charge pinned above the tab bar */}
+      <div className="fixed inset-x-0 bottom-[58px] z-10 border-t border-line bg-panel px-4 pt-2.5 pb-2 sm:bottom-0 sm:left-[232px] lg:hidden">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <small className="block text-[12px] text-ink-3">Total{taxable ? ' incl. HST' : ''}</small>
+            <b className="text-[22px] font-bold tracking-[-0.02em] tabular-nums">{formatMoney(totalPreview)}</b>
+          </div>
+          <button type="button" disabled={chargeDisabled} onClick={charge} className="charge-btn h-12 w-[170px] text-[15px]">
+            {charging ? '…' : 'Charge'}
+          </button>
         </div>
       </div>
     </div>
