@@ -728,7 +728,7 @@ export default function PosScreen() {
                     <button
                       type="button"
                       onClick={() => selectBuyer(walkInBuyer)}
-                      className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left text-sm"
+                      className="card active:bg-panel-2 px-2 py-1.5 text-left text-sm"
                     >
                       Walk-in (retail)
                     </button>
@@ -741,7 +741,7 @@ export default function PosScreen() {
                         type="button"
                         key={b.buyerId}
                         onClick={() => selectBuyer(b)}
-                        className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left text-sm"
+                        className="card active:bg-panel-2 px-2 py-1.5 text-left text-sm"
                       >
                         {b.name} ({b.tier})
                       </button>
@@ -875,7 +875,7 @@ export default function PosScreen() {
               {scanError && <p className="banner-danger">{scanError}</p>}
 
               {searchOpen && (
-                <div className="flex flex-col gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                <div className="flex flex-col gap-2 border-t border-line-2 pt-2">
                   <input
                     value={searchQuery}
                     onChange={(e) => void handleSearchChange(e.target.value)}
@@ -889,7 +889,7 @@ export default function PosScreen() {
                         key={sku.skuCode}
                         type="button"
                         onClick={() => void handleSearchPick(sku)}
-                        className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left"
+                        className="card active:bg-panel-2 px-2 py-1.5 text-left"
                       >
                         <div className="font-mono text-sm">
                           #{sku.skuNumber ?? '—'} · {sku.skuCode}
@@ -902,7 +902,7 @@ export default function PosScreen() {
               )}
 
               {picker && (
-                <div className="flex flex-col gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
+                <div className="flex flex-col gap-2 border-t border-line-2 pt-2">
                   <p className="text-sm">Multiple {picker.sku.skuCode} in stock — pick one:</p>
                   <div className="flex flex-col gap-1">
                     {picker.items.map((item) => (
@@ -913,7 +913,7 @@ export default function PosScreen() {
                           addItem(item, picker.sku)
                           setPicker(null)
                         }}
-                        className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left text-sm"
+                        className="card active:bg-panel-2 px-2 py-1.5 text-left text-sm"
                       >
                         Grade {item.grade} · {item.itemId}
                       </button>
@@ -1034,7 +1034,7 @@ export default function PosScreen() {
           )}
 
           {hasSomethingToCheckOut && (
-            <div className="action-bar lg:sticky lg:bottom-4 lg:mt-4 lg:rounded-2xl lg:border lg:border-slate-200 lg:bg-white lg:p-4 lg:shadow-lg lg:backdrop-blur-none dark:lg:border-slate-800 dark:lg:bg-slate-900">
+            <div className="action-bar lg:sticky lg:bottom-4 lg:mt-4 lg:rounded-2xl lg:border lg:border-line lg:bg-panel lg:p-4 lg:shadow-lg lg:backdrop-blur-none dark:lg:border-line dark:lg:bg-panel">
               <div className="mx-auto max-w-2xl lg:mx-0 lg:max-w-none">
                 {checkoutError && <p className="banner-danger mb-2">{checkoutError}</p>}
                 {!checkoutOpen ? (

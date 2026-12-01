@@ -73,7 +73,7 @@ export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => 
             <button
               key={donor.id}
               onClick={() => onSelect(donor)}
-              className="card active:bg-slate-100 dark:active:bg-slate-800 w-full px-4 py-4 text-left"
+              className="card active:bg-panel-2 w-full px-4 py-4 text-left"
             >
               <div className="flex items-center justify-between">
                 <span className="text-lg font-semibold">{modelLabel(donor.model)}</span>

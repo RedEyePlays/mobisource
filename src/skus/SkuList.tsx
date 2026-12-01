@@ -326,7 +326,7 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
             {printingCode === sku.skuCode ? 'Printing…' : 'Print label'}
           </button>
           {printStatus[sku.skuCode] === 'ok' && (
-            <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>
+            <span className="text-xs text-ok-ink">Printed</span>
           )}
           {printStatus[sku.skuCode] === 'error' && <span className="text-danger text-xs">Failed</span>}
         </div>
@@ -429,7 +429,7 @@ export default function SkuList({ onCreate, onEdit }: { onCreate: () => void; on
               {bulkPrinting ? 'Printing…' : `Print selected (${selected.size})`}
             </button>
             {bulkPrintStatus === 'ok' && (
-              <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>
+              <span className="text-xs text-ok-ink">Printed</span>
             )}
             {bulkPrintStatus === 'error' && <span className="text-danger text-xs">Some labels failed to print</span>}
           </>

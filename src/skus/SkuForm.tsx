@@ -417,7 +417,7 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
               <button type="button" onClick={handlePrintSaved} disabled={printing} className="btn-secondary btn-sm">
                 {printing ? 'Printing…' : 'Print label'}
               </button>
-              {printStatus === 'ok' && <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>}
+              {printStatus === 'ok' && <span className="text-xs text-ok-ink">Printed</span>}
               {printStatus === 'error' && <span className="text-danger text-xs">Failed to print</span>}
             </div>
           </div>

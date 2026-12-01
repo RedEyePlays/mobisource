@@ -132,7 +132,7 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
             <span className="text-muted text-sm">Tax reversed</span>
             <Money amount={result.tax} size="md" />
           </div>
-          <div className="flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
+          <div className="flex items-center justify-between border-t border-line pt-3">
             <span className="section-title">Total credited</span>
             <Money amount={result.total} size="hero" />
           </div>

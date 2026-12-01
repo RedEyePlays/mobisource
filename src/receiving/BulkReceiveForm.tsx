@@ -292,11 +292,11 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
               </div>
 
               {line.resolution === 'resolved' && (
-                <p className="mt-2 font-mono text-sm text-emerald-700 dark:text-emerald-400">Resolved: {line.skuCode}</p>
+                <p className="mt-2 font-mono text-sm text-ok-ink">Resolved: {line.skuCode}</p>
               )}
               {line.resolution === 'not-found' && (
                 <div className="mt-2">
-                  <p className="mb-1 text-sm text-amber-700 dark:text-amber-400">
+                  <p className="mb-1 text-sm text-warn-ink">
                     No mapping for this supplier code yet — pick the SKU it maps to:
                   </p>
                   <input
@@ -316,7 +316,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
                           type="button"
                           key={s.skuCode}
                           onClick={() => updateLine(line.key, { skuCode: s.skuCode, resolution: 'resolved' })}
-                          className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left font-mono text-sm"
+                          className="card active:bg-panel-2 px-2 py-1.5 text-left font-mono text-sm"
                         >
                           {s.skuCode}
                         </button>
@@ -361,7 +361,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
               )}
             </div>
           ))}
-          <button type="button" onClick={addLine} className="btn-secondary text-left text-slate-700 dark:text-slate-200">
+          <button type="button" onClick={addLine} className="btn-secondary text-left text-ink">
             + Add line
           </button>
         </div>

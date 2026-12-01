@@ -183,7 +183,7 @@ export default function Reports() {
 
       <div className="mb-4 flex flex-col gap-2">
         <div className="overflow-x-auto">
-          <div className="flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-4 border-b border-line">
             <span className="eyebrow shrink-0">Profit</span>
             {PROFIT_TABS.map((t) => (
               <button key={t.key} onClick={() => setProfitTab(t.key)} className={profitTab === t.key ? 'tab-link-on' : 'tab-link-off'}>
@@ -193,7 +193,7 @@ export default function Reports() {
           </div>
         </div>
         <div className="overflow-x-auto">
-          <div className="flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-4 border-b border-line">
             <span className="eyebrow shrink-0">Other</span>
             {TABS.map((t) => (
               <button

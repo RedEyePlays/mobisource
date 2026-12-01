@@ -182,7 +182,7 @@ export default function TeardownProfileForm({
               )}
             </div>
           ))}
-          <button type="button" onClick={addPart} className="btn-secondary text-left text-slate-700 dark:text-slate-200">
+          <button type="button" onClick={addPart} className="btn-secondary text-left text-ink">
             + Add part
           </button>
         </div>

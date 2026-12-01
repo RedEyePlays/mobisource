@@ -16,7 +16,7 @@ export default function ReceivingScreen() {
 
   return (
     <div>
-      <div className="flex gap-2 overflow-x-auto border-b border-slate-200 px-4 pt-4 sm:px-6 dark:border-slate-800">
+      <div className="flex gap-2 overflow-x-auto border-b border-line px-4 pt-4 sm:px-6">
         {TABS.map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)} className={tab === t.key ? 'tab-link-on' : 'tab-link-off'}>
             {t.label}

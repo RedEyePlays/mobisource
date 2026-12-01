@@ -112,7 +112,7 @@ export default function Receipt({
           </div>
         )}
 
-        <div className="flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+        <div className="flex flex-col gap-2 border-t border-line pt-3">
           <div className="flex items-center justify-between">
             <span className="text-muted text-sm">Subtotal:</span>
             <Money amount={receipt.subtotal} size="md" />
@@ -123,7 +123,7 @@ export default function Receipt({
             </span>
             <Money amount={receipt.tax} size="md" />
           </div>
-          <div className="flex items-center justify-between border-t border-slate-200 pt-2 dark:border-slate-800">
+          <div className="flex items-center justify-between border-t border-line pt-2">
             <span className="section-title">Total:</span>
             <Money amount={receipt.total} size="hero" />
           </div>

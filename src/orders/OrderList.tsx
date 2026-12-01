@@ -246,7 +246,7 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                   </div>
                   <SalesOrderStatusBadge status={order.status} />
                 </div>
-                <div className="flex flex-col gap-1 border-t border-slate-100 pt-2 dark:border-slate-800/80">
+                <div className="flex flex-col gap-1 border-t border-line-2 pt-2">
                   <div className="data-card-row">
                     <span className="text-muted">Total</span>
                     <Money amount={order.total} size="sm" />
@@ -514,7 +514,7 @@ function OrderCostsPanel({
               </span>
             </li>
           ))}
-          <li className="flex justify-between gap-4 border-t border-slate-200 pt-1 font-semibold dark:border-slate-800">
+          <li className="flex justify-between gap-4 border-t border-line pt-1 font-semibold">
             <span>Total</span>
             <Money amount={costs.reduce((sum, c) => sum + c.amountCAD, 0) as Cents} size="sm" />
           </li>

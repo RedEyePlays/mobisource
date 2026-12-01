@@ -119,7 +119,7 @@ export default function TaxSalesSettings() {
         ) : (
           <ul className="flex flex-col gap-1 text-sm">
             {rates.map((r, i) => (
-              <li key={i} className="flex justify-between border-b border-slate-100 py-1 last:border-0 dark:border-slate-800">
+              <li key={i} className="flex justify-between border-b border-line-2 py-1 last:border-0">
                 <span>{formatDate(r.effectiveFrom)}</span>
                 <span className="font-medium">{(r.rateBps / 100).toFixed(2)}%</span>
               </li>
@@ -127,7 +127,7 @@ export default function TaxSalesSettings() {
           </ul>
         )}
 
-        <div className="mt-2 flex flex-col gap-2 border-t border-slate-200 pt-3 sm:flex-row dark:border-slate-800">
+        <div className="mt-2 flex flex-col gap-2 border-t border-line pt-3 sm:flex-row">
           <label className="flex flex-1 flex-col gap-1">
             <span className="text-sm font-medium">Effective from</span>
             <input

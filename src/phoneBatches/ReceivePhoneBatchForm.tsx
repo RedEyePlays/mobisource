@@ -317,7 +317,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
               </label>
             </div>
           ))}
-          <button type="button" onClick={addPhone} className="btn-secondary text-left text-slate-700 dark:text-slate-200">
+          <button type="button" onClick={addPhone} className="btn-secondary text-left text-ink">
             + Add phone
           </button>
         </div>

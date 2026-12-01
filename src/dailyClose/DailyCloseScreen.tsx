@@ -136,7 +136,7 @@ export default function DailyCloseScreen() {
             <span className="text-muted text-sm">e-Transfer sales</span>
             <Money amount={closed.eTransferSalesTotal} size="md" />
           </div>
-          <div className="flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
+          <div className="flex items-center justify-between border-t border-line pt-3">
             <span className="text-muted text-sm">Counted cash</span>
             <Money amount={closed.countedCash} size="md" />
           </div>

@@ -113,7 +113,7 @@ export default function CountScreen() {
                 key={s.skuCode}
                 type="button"
                 onClick={() => void pickSku(s)}
-                className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left"
+                className="card active:bg-panel-2 px-2 py-1.5 text-left"
               >
                 <div className="text-sm font-semibold">{skuLabel(s)}</div>
                 <div className="text-muted font-mono text-xs">{s.skuCode}</div>

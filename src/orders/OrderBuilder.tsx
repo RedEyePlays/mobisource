@@ -158,7 +158,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
             <span className="text-muted text-sm">Tax:</span>
             <Money amount={quote.tax} size="md" />
           </div>
-          <div className="flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
+          <div className="flex items-center justify-between border-t border-line pt-3">
             <span className="section-title">Total:</span>
             <Money amount={quote.total} size="hero" />
           </div>

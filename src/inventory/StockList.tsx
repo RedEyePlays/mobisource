@@ -238,7 +238,7 @@ export default function StockList() {
               {printingId === item.id ? 'Printing…' : 'Print label'}
             </button>
             {printStatus[item.id] === 'ok' && (
-              <span className="text-xs text-emerald-600 dark:text-emerald-400">Printed</span>
+              <span className="text-xs text-ok-ink">Printed</span>
             )}
             {printStatus[item.id] === 'error' && <span className="text-danger text-xs">Failed</span>}
           </div>

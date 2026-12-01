@@ -15,7 +15,7 @@ export default function TeardownScreen() {
           <div className="mx-auto max-w-lg px-4 pt-4">
             <div className="banner-success flex items-center justify-between">
               <span>{modelLabel(justCompletedModel)} torn down.</span>
-              <button onClick={() => setJustCompletedModel(null)} className="font-medium text-emerald-700 dark:text-emerald-300">
+              <button onClick={() => setJustCompletedModel(null)} className="font-medium text-ok-ink">
                 Dismiss
               </button>
             </div>

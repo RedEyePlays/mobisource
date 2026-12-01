@@ -128,7 +128,7 @@ export default function BusinessSettings() {
         <div className="flex flex-col gap-1">
           <span className="text-sm font-medium">Logo (PNG or JPEG, under 100 KB)</span>
           {form.logoUrl && !logoFile && (
-            <img src={form.logoUrl} alt="Current logo" className="h-16 w-auto rounded border border-slate-200 object-contain dark:border-slate-800" />
+            <img src={form.logoUrl} alt="Current logo" className="h-16 w-auto rounded border border-line object-contain" />
           )}
           <input
             type="file"

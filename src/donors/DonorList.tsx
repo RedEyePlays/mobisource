@@ -164,7 +164,7 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
                   </div>
                   <DonorStatusBadge status={donor.status} />
                 </div>
-                <div className="flex flex-col gap-1 border-t border-slate-100 pt-2 dark:border-slate-800/80">
+                <div className="flex flex-col gap-1 border-t border-line-2 pt-2">
                   <div className="data-card-row">
                     <span className="text-muted">Condition</span>
                     <span>{donor.condition}</span>

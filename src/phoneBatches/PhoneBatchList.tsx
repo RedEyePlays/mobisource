@@ -109,7 +109,7 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
               </button>
 
               {expandedBatchId === batch.batchId && (
-                <div className="mt-3 flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
                   {loadingPhones && !phonesByBatch[batch.batchId] ? (
                     <div className="loading-state">
                       <span className="spinner" />

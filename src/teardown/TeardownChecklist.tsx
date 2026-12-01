@@ -283,7 +283,7 @@ export default function TeardownChecklist({
 
       <div className="mt-4">
         {!showAddPart ? (
-          <button onClick={() => setShowAddPart(true)} className="btn-secondary btn-block text-slate-700 dark:text-slate-200">
+          <button onClick={() => setShowAddPart(true)} className="btn-secondary btn-block text-ink">
             + Add a part not on this list
           </button>
         ) : (
@@ -304,7 +304,7 @@ export default function TeardownChecklist({
                   <button
                     key={sku.skuCode}
                     onClick={() => addPart(sku)}
-                    className="card active:bg-slate-100 dark:active:bg-slate-800 px-3 py-3 text-left"
+                    className="card active:bg-panel-2 px-3 py-3 text-left"
                   >
                     <div className="font-medium">{sku.partType ? partTypeLabel(sku.partType) : sku.skuCode}</div>
                     <div className="text-muted font-mono text-sm">{sku.skuCode}</div>
@@ -324,7 +324,7 @@ export default function TeardownChecklist({
       )}
 
       {preview.allocations && showCost && (
-        <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="mt-6 border-t border-line pt-4">
           <p className="num-lg flex items-center gap-1">
             Total allocated: <Money amount={donorCost} size="lg" /> across {preview.allocations.length}{' '}
             {preview.allocations.length === 1 ? 'part' : 'parts'}
