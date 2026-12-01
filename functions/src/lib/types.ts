@@ -508,7 +508,11 @@ export interface BulkReceiptLine {
   skuCode: string
   supplierSku: string
   qty: number
-  unitCostUSD: Cents
+  /** docs/SCHEMA.md §7 — the unit cost as entered, in the receipt's `currency` (CAD cents for a CAD receipt, USD cents for a USD one). Absent on lines written before receipts had a currency; read through receiptLineOriginalCost (receiptCurrency.ts), never directly. */
+  unitCostOriginal?: Cents | ForeignCents
+  /** LEGACY — only on lines written before receipts had a currency, all of which were USD. Never written now; read only through receiptLineOriginalCost's fallback. */
+  unitCostUSD?: Cents
+  /** The unit cost in CAD — unitCostOriginal converted at fxRate by receiptAmountToCAD, or as entered for a CAD receipt. */
   unitCostCAD: Cents
   /** Flat per-unit shipping override for oversized items in this line, in its own currency. Null if this line splits shipping like everyone else. */
   shippingOverrideCurrency: PurchaseCurrency | null
@@ -524,12 +528,18 @@ export interface BulkReceiptLine {
   discrepancyCAD: Cents | null
 }
 
-/** `bulkReceipts/{receiptId}` — the audit trail: fxRate and the original USD costs, so a wrong conversion is traceable after the fact. */
+/** `bulkReceipts/{receiptId}` — the audit trail: the invoice currency, fxRate and the original costs, so a wrong conversion is traceable after the fact. */
 export interface BulkReceipt {
   receiptId: string
+  /** docs/SCHEMA.md §7 — `suppliers/{supplierId}` this receipt is from. Absent on receipts written before receiving picked from the Suppliers list; those carry only the free-text `supplier`. */
+  supplierId?: string
+  /** For a receipt with a supplierId: a snapshot of that supplier's name at receiving time. For an older receipt: the free text typed then. */
   supplier: string
   invoiceRef: string
-  fxRate: number
+  /** docs/SCHEMA.md §7 — the invoice currency every line's unitCostOriginal is in. Absent on older receipts, which were all USD: read through receiptCurrency(), never directly. */
+  currency?: PurchaseCurrency
+  /** USD→CAD rate for every USD amount on this receipt (lines of a USD invoice, USD shipping or overrides). null only when nothing on the receipt is in USD — a CAD invoice with CAD (or still-pending) shipping. Always set on older receipts. */
+  fxRate: number | null
   receivedAt: Timestamp
   shippingStatus: ReceiptShippingStatus
   shippingCurrency: PurchaseCurrency | null
@@ -543,8 +553,11 @@ export interface BulkReceipt {
   lines: BulkReceiptLine[]
 }
 
-/** `supplierSkuMap/{mapId}` — doc ID is a sanitized `{supplier}__{supplierSku}` slug. Suppliers send their own part numbers; skuCode is what bulkStock/stockMovements always record. */
+/** `supplierSkuMap/{mapId}` — doc ID is `sid_{supplierId}__{supplierSku slug}` going forward, or the legacy `{supplier name}__{supplierSku}` slug for mappings written before receipts had a supplierId (supplierSkuMapId.ts). Suppliers send their own part numbers; skuCode is what bulkStock/stockMovements always record. */
 export interface SupplierSkuMap {
+  /** Set on supplierId-keyed mappings; absent on legacy ones. */
+  supplierId?: string
+  /** Supplier name (snapshot on new mappings, the typed text on legacy ones). */
   supplier: string
   supplierSku: string
   skuCode: string

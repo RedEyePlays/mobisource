@@ -214,17 +214,25 @@ lastReceivedAt   timestamp
 reorderPoint     number
 ```
 
-Written only by the receiving callables (§7) — `qtyOnHand` and
-`avgLandedCost` are derived from `bulkReceipts`/`stockMovements`, never
-maintained independently.
+Written only by the receiving callables and `addOpeningStock` (§7) —
+`qtyOnHand` and `avgLandedCost` are derived from
+`bulkReceipts`/`stockMovements`, never maintained independently.
 
 ### `bulkReceipts` — one bulk shipment, the audit trail for its landed cost
 
 ```
 receiptId          string
-supplier           string
+supplierId         string    suppliers/{supplierId} (§19). Absent on receipts
+                              written before receiving picked from the list.
+supplier           string    name snapshot at receiving time; on older
+                              receipts, the free text typed then
 invoiceRef         string
-fxRate             number    USD -> CAD, captured once at receiving time
+currency           string    CAD | USD — the invoice currency every line's
+                              unitCostOriginal is in. Absent on older
+                              receipts: read as USD (no backfill).
+fxRate             number    USD -> CAD, captured once. null only when
+                              nothing on the receipt is in USD (a CAD
+                              invoice with CAD or still-pending shipping).
 receivedAt         timestamp
 shippingStatus     string    included | pending | applied
 shippingCurrency   string    CAD | USD, null while pending
@@ -237,7 +245,7 @@ hstPaidCAD         number    cents — HST actually paid on this shipment, an
                               input tax credit (§17); 0 for most overseas
                               aftermarket imports. Entered once at receiving
                               time, never derived from unitCostCAD.
-lines              array     [{ skuCode, supplierSku, qty, unitCostUSD,
+lines              array     [{ skuCode, supplierSku, qty, unitCostOriginal,
                                 unitCostCAD, shippingOverrideCurrency,
                                 shippingOverrideAmount,
                                 shippingOverrideAmountCAD,
@@ -245,20 +253,32 @@ lines              array     [{ skuCode, supplierSku, qty, unitCostUSD,
                                 unitsCorrected, discrepancyCAD }]
 ```
 
-`fxRate` and every line's `unitCostUSD` stay on the receipt permanently —
-`stockMovements.unitCost` only ever holds the final CAD landed cost, so
-without this the original conversion inputs would be gone the moment the
-receipt posts, and a wrong rate would be untraceable.
+`currency`, `fxRate` and every line's `unitCostOriginal` stay on the
+receipt permanently — `stockMovements.unitCost` only ever holds the final
+CAD landed cost, so without this the original conversion inputs would be
+gone the moment the receipt posts, and a wrong rate would be untraceable.
+
+**Older receipts.** Lines written before receipts had a currency carry
+`unitCostUSD` instead of `unitCostOriginal`, and the receipt has no
+`currency` (every one was a USD invoice). Nothing reads either field
+directly: `receiptCurrency()` and `receiptLineOriginalCost()`
+(`functions/src/lib/receiptCurrency.ts`, mirrored read-only in
+`src/receiving/receiptCurrency.ts`) are the only readers, and fall back to
+USD / `unitCostUSD`. No backfill. `unitCostUSD` is never written now.
 
 ### `supplierSkuMap` — supplier part numbers, resolved to our own skuCode
 
 ```
-supplier      string
+supplierId    string    absent on legacy (name-keyed) mappings
+supplier      string    supplier name
 supplierSku   string
 skuCode       string
 ```
 
-Doc ID is a deterministic slug of `{supplier}__{supplierSku}` (see §7) —
+Doc ID is `sid_{supplierId}__{slug(supplierSku)}` for every mapping
+written now, or — for mappings written before receipts had a supplierId —
+the legacy slug of `{supplier name}__{supplierSku}` (see §7). The two
+namespaces can't collide: a legacy supplier slug never contains `_`.
 suppliers send their own part numbers, but `bulkStock` and
 `stockMovements` always record our `skuCode`; the supplier code is
 reference only.
@@ -332,7 +352,10 @@ skuCode          string
 itemId           string    serialized only
 qty              number    +/-
 unitCost         number
-ref              string    donorId | orderId | invoiceNo
+ref              string    donorId | orderId | invoiceNo | receiptId |
+                            'opening' (opening stock, §7 — never a
+                            receipt, so no receipt/supplier/HST report
+                            picks it up)
 brand            string    mobisource | flipthattech
 note             string
 ```
@@ -745,17 +768,44 @@ Two different cases, and they need different handling:
 ## 7. Bulk receiving
 
 Serialized parts arrive one at a time, through a donor teardown.
-Aftermarket parts arrive by the box, on a supplier invoice priced in USD,
-often with freight billed separately — sometimes in CAD, sometimes after
-the parts themselves have already landed. `receiveBulkShipment` and
-`applyReceiptShipping` (both Cloud Function callables) cover that path.
+Aftermarket parts and accessories arrive by the box, on a supplier invoice
+in USD (overseas) or CAD (bought locally), often with freight billed
+separately — sometimes in the other currency, sometimes after the parts
+themselves have already landed. `receiveBulkShipment` and
+`applyReceiptShipping` (both Cloud Function callables, manager+) cover
+that path.
+
+**Input.** `supplierId` (an active supplier from the list — its name is
+snapshotted onto the receipt), `invoiceRef`, `currency` ('CAD' | 'USD'),
+`fxRate`, `shipping` (own currency, or null = pending), `hstPaidCAD`, and
+lines of `{ supplierSku, skuCode?, qty, unitCostOriginal,
+shippingOverride? }` with `unitCostOriginal` in the invoice currency.
+
+**The rate.** Required (positive) when anything on the receipt is in USD —
+a USD invoice, USD shipping, or a USD override. A CAD invoice with only
+CAD amounts has no rate: anything sent is ignored and `fxRate` is stored
+as null. The receive form pre-fills it from Settings'
+`config/sales.defaultUsdCadRate`.
+
+**One conversion.** `receiptAmountToCAD(amount, currency, fxRate)`
+(`receiptCurrency.ts`) is the only place a receipt amount becomes CAD:
+the amount itself for CAD, `round(amount × fxRate)` for USD — exactly the
+formula receiving always used, so a USD receipt's CAD figures are
+byte-identical to before (`functions/test/receiveSnapshot.integration.test.ts`
+runs a frozen copy of the pre-change code against the live code on the
+same fixtures). Line costs, shipping and overrides at receiving, and late
+shipping and overrides in `applyReceiptShipping`, all go through it. The
+browser never converts — every CAD figure it shows was stored by the
+server.
 
 **`receiveBulkShipment`** — one shipment, atomically:
 
 ```
-1. Resolve each line's skuCode (supplierSkuMap, upserted here — see below);
-   reject a skuCode that doesn't exist or isn't active.
-2. unitCostCAD = round(unitCostUSD × fxRate) per line.
+1. Read the supplier (must exist and be active). Resolve each line's
+   skuCode — given by the client, or else looked up in supplierSkuMap
+   (below); reject a skuCode that doesn't exist, isn't active, or isn't a
+   bulk SKU, and two lines resolving to the same SKU.
+2. unitCostCAD = receiptAmountToCAD(unitCostOriginal, currency, fxRate).
 3. If shipping is known now, allocate it (below) and set landedCostCAD =
    unitCostCAD + that line's per-unit share; shippingStatus = 'included'.
    If not, landedCostCAD = unitCostCAD and shippingStatus = 'pending' —
@@ -764,14 +814,18 @@ the parts themselves have already landed. `receiveBulkShipment` and
    qty-weighted average of the existing stock and this receipt.
 5. Write one `receive` stockMovements row per line, qty +qty, unitCost =
    landedCostCAD.
-6. Write the bulkReceipts doc — the audit trail (fxRate + each line's
-   original unitCostUSD survive here even after landedCostCAD is later
+6. Write the bulkReceipts doc — the audit trail (currency, fxRate + each
+   line's unitCostOriginal survive here even after landedCostCAD is later
    corrected).
 ```
 
+The weighted average in step 4 is `blendAvgLandedCost`
+(`functions/src/lib/blendAvgLandedCost.ts`), shared with opening stock.
+
 **Shipping allocation.** Shipping has its own currency — CAD or USD,
 independent of the parts invoice — and converts through the same
-receipt-level `fxRate` only if it's in USD. A line can carry a flat
+receipt-level `fxRate` only if it's in USD (so a CAD invoice with USD
+freight needs a rate, used for the freight only). A line can carry a flat
 per-unit override for oversized items; the remaining shipping splits
 evenly, per unit, across the remaining lines. The floor-division
 remainder (there's no natural highest-value tiebreak here, unlike
@@ -787,7 +841,10 @@ allocation over the receipt's original lines and blends the increase into
 `min(line.qty, bulkStock.qtyOnHand)`, since some of those units may have
 already sold. **Units already sold keep the cost they were sold at —
 this never restates historical margin, and never touches `stockMovements`
-(append-only).** The shipping cost attributable to already-sold units is
+(append-only).** A CAD receipt posted with no rate takes one here
+(`fxRate` in the input) only if the late bill or an override is in USD;
+it then becomes the receipt's rate. A receipt that already has a rate
+refuses a second one. The shipping cost attributable to already-sold units is
 recorded as `discrepancyCAD` on the receipt instead of being absorbed
 anywhere. `bulkStock` has no lot tracking, so "units still on hand from
 this receipt" is a cap, not a precise trace, if other receipts for the
@@ -795,13 +852,50 @@ same skuCode landed in between — a known limitation, not a bug.
 
 ### `supplierSkuMap`
 
-Suppliers send their own part numbers. `receiveBulkShipment` upserts
-`supplierSkuMap/{supplier}__{supplierSku}` for every line it processes,
-whether the mapping already existed or not — the client auto-resolves a
-known code for display and prompts the operator to pick a skuCode for an
-unknown one, but the callable is the single source of truth that actually
-persists the mapping. `bulkStock` and `stockMovements` only ever record
-`skuCode` — the supplier code is reference only.
+Suppliers send their own part numbers. Mappings are keyed by
+`supplierId`; mappings from before receipts had one are keyed by the
+supplier's typed name, and none of those may be lost.
+
+- **Lookup order** (`supplierSkuMapLookupIds`, used by the receive form and
+  the callable alike): `sid_{supplierId}__{part}` first, then the legacy
+  `{slug(supplier name)}__{part}` for that supplier's *current* name.
+- **Re-keying.** `receiveBulkShipment` reads both keys inside its
+  transaction, resolves a line that came without a skuCode from whichever
+  exists, and writes every line's mapping under the supplierId key — so a
+  legacy hit is re-keyed in the same transaction that receives the stock.
+  The legacy doc is never updated or deleted.
+- The client auto-resolves a known part number for display and prompts the
+  operator to pick a bulk SKU for an unknown one; the callable is the
+  single source of truth that persists the mapping. `bulkStock` and
+  `stockMovements` only ever record `skuCode` — the supplier code is
+  reference only.
+
+### Opening stock
+
+Accessories and aftermarket parts already on the shelf have no invoice.
+`addOpeningStock` (callable, manager+) puts them in without a fake
+receipt, from the Products page:
+
+```
+input: { lines: [{ skuCode, qty, unitCostCAD }], note?, confirmZeroCost? }
+
+One transaction per submission. Per line:
+1. The SKU must exist, be active and be a bulk SKU — harvested parts come
+   from phones and teardowns, never from here.
+2. bulkStock.qtyOnHand += qty (reorderPoint and lastReceivedAt kept).
+3. bulkStockCosts.avgLandedCost = blendAvgLandedCost(existing, qty,
+   unitCostCAD) — the same blend as receiving.
+4. One `receive` stockMovements row: qty +qty, unitCost = unitCostCAD,
+   ref 'opening', note = the note (≤ 200 chars).
+```
+
+Every line needs a cost; a line at $0 is refused unless `confirmZeroCost`
+is true, because it makes every later sale of those units look like pure
+margin. No `bulkReceipts` doc, no supplier, no `supplierSkuMap`, no HST —
+so opening stock can't appear in the HST input-credit report (§17), which
+reads `bulkReceipts` and `expenses` only, or in any supplier report.
+Labels print for what was added, as after receiving. Phones that were
+already torn down come in through the spreadsheet import (a later PR).
 
 ---
 
@@ -1331,6 +1425,10 @@ see §3's note on why that's the field, not `createdAt`.
 
 ## 17. HST remittance report
 
+(Opening stock (§7) is never part of this: it writes no `bulkReceipts`
+doc and carries no HST.)
+
+
 `Reports` → HST remittance. What's owed to the CRA for a period:
 
 ```
@@ -1770,7 +1868,7 @@ missing one, in `skuCode` order, in batches of 400 — each batch its own
 transaction that re-reads the counter and re-checks each SKU fresh
 (skipping any already numbered), so a second full run finds nothing left
 to do and an interrupted run's remainder is picked up correctly by
-re-running it. **Triggered from the SKU list** (`SkuList.tsx`): a banner
+re-running it. **Triggered from the Products page** (`src/products/ProductsPage.tsx`, §24): a banner
 ("N SKUs don't have a number yet") with a "Number existing SKUs" button
 shows whenever any loaded SKU (active or inactive) has no `skuNumber`,
 and disappears once none are left. The button disables itself while the
@@ -1802,10 +1900,10 @@ then a `skus` doc ID (skuCode), then a barcode, then a parsed SKU number
 — the scan box also accepts a typed SKU number directly, no scanner
 needed. `SkuForm.tsx` has a part/accessory toggle (locked after creation,
 since `kind` is an identity field) that shows only that kind's fields.
-`SkuList.tsx` searches by number/code/name/brand/model/barcode and
-filters by kind/category/active; it loads the **whole catalog** once
-(SKU docs are small — a few thousand of them is a cheap single read) and
-keeps the expensive part — a live stock-on-hand lookup per row — scoped
+The Products page (§24) searches by number/code/name/brand/model/barcode
+and filters by kind/category/model/status/low stock; it loads the **whole
+catalog** once (SKU docs are small — a few thousand of them is a cheap
+single read) and keeps the expensive part — live per-SKU counts — scoped
 to only the current page (50 rows), so it stays fast regardless of
 catalog size.
 
@@ -1956,11 +2054,11 @@ are the only two places that read `token.staff` at all.
 | Discount past the limit, or below cost | — | ✓ | ✓ |
 | Daily close: today (`closeDay`) | ✓ | ✓ | ✓ |
 | Daily close: history (`dailyCloses` read, beyond ~24h — see below) | — | ✓ | ✓ |
-| Inventory and Count (`adjustStock`) — quantities/locations, no costs | ✓ | ✓ | ✓ |
+| Products: on hand, reserved, retail, units; Count (`adjustStock`) — no costs | ✓ | ✓ | ✓ |
 | Teardown (`performTeardown`) — no allocated costs shown | ✓ | ✓ | ✓ |
 | Single donor intake (`intakeDonor`) | ✓ | ✓ | ✓ |
-| SKUs: view, print labels; one-time `assignSkuNumbers` backfill | ✓ | ✓ | ✓ |
-| SKUs: create/edit/deactivate | — | ✓ | ✓ |
+| Products: view, print labels; one-time `assignSkuNumbers` backfill | ✓ | ✓ | ✓ |
+| Products: create/edit/deactivate, value at cost, avg landed cost, receipt history; opening stock (`addOpeningStock`) | — | ✓ | ✓ |
 | Phone batches (`receivePhoneBatch`), bulk receiving (`receiveBulkShipment`/`applyReceiptShipping`), returns (`processReturn`/`getCreditNotePdf`), wholesale orders (`addOrderCost`), teardown profiles | — | ✓ | ✓ |
 | Buyers/suppliers: view | ✓ | ✓ | ✓ |
 | Buyers/suppliers: create/edit | — | ✓ | ✓ |
@@ -2143,11 +2241,12 @@ an optional `dpi`.
 Three print entry points, all through the same `printBulkLabels`/
 `SkuLabelFields` client (`src/printing/printClient.ts`):
 
-- **`SkuList.tsx`** — a per-row "Print" column (copies + a per-SKU price
-  checkbox, defaulting per `defaultShowPrice`), plus a multi-select
-  ("Select page" / individual checkboxes) with a single "Print selected
-  (N)" action sharing one copies count across the batch, each label still
-  keyed to its own SKU's price default/toggle.
+- **Products page** (`src/products/`) — "Print labels" in each row's ⋯
+  menu (copies + a per-SKU price checkbox, defaulting per
+  `defaultShowPrice`), a unit label from a serialized unit's ⋯ menu, and a
+  multi-select bulk-action bar whose "Print labels" shares one copies
+  count across the selection, each label still keyed to its own SKU's
+  price default/toggle.
 - **`SkuForm.tsx`** — after a successful save, a "Saved" panel offers an
   immediate print of that SKU's new label.
 
@@ -2256,3 +2355,59 @@ today's volume; at tens of thousands of parts this wants a server-side
 rollup — one summary doc per phone, rewritten by a trigger whenever one of
 its parts' orders, returns or order costs changes — so a report reads
 hundreds of docs instead of every order.
+
+---
+
+## 24. Products — one page for the catalog and its stock
+
+`src/products/ProductsPage.tsx` replaces the old SKUs, Inventory and
+Receiving → Stock lists. Nav: Stock → **Products**, Count, Receiving
+(Count and Receiving stay workflows); Teardown profiles moved into Phones
+and the Catalog group is gone. The old `skus` and `inventory` section keys
+resolve to Products (`resolveSection`, `src/sectionRoles.ts`), so
+bookmarks and Home's links still land.
+
+**One row per SKU:** name + `#skuNumber`, kind, category or part type, on
+hand, reserved, retail, and (manager+) value at cost.
+
+- On hand: `bulkStock.qtyOnHand` for bulk SKUs; the count of `stockItems`
+  with status `inStock` for serialized ones.
+- Reserved: the `reserved` stockItems count for serialized SKUs; "—" for
+  bulk (bulk stock has no reservations).
+- Value at cost (manager+): bulk = qtyOnHand × `bulkStockCosts.avgLandedCost`.
+  Serialized costs live per unit in `stockItemCosts`, so the row's value
+  fills in when it's expanded (Σ in-stock unit costs) rather than reading
+  every unit's cost doc for every row.
+
+**Expanding a row.** Serialized: its in-stock and reserved units — grade,
+status, bin, supplier · date, phone, age, (manager+) cost — with Print unit
+label and View phone in each unit's ⋯ menu. Bulk: qty and reorder point
+for everyone; for manager+ also the average landed cost and the last five
+`receive` ledger rows (receipt supplier · invoice, or "Opening stock" and
+its note).
+
+**Staying fast at thousands of SKUs and tens of thousands of units.**
+
+```
+on load      skus (whole catalog, once), bulkStock (one small doc per bulk
+             SKU — on hand, reorder point, low-stock filter), and for
+             manager+ bulkStockCosts (same size). Search/filter in memory.
+per page     50 rows; per serialized SKU on the page, two
+             getCountFromServer counts (inStock, reserved), cached by
+             skuCode — counted server-side, never downloaded.
+on expand    serialized: one stockItems query (skuCode ==, status in
+             [inStock, reserved], limit 200) + its donors/unit costs in
+             `in` chunks of 30. Bulk (manager+): stockMovements where
+             skuCode == X and type == 'receive' (two equality filters, no
+             composite index), newest 5, + those receipts by ID.
+```
+
+Units are never loaded until a row is expanded.
+
+**Roles.** Staff see on hand, reserved, retail and units, and print labels.
+No cost, value, average cost or receipt history (the cost docs, the ledger
+and `bulkReceipts` are manager+ in the rules, so none of them is even
+queried for staff), and no New product, Opening stock, Receive stock, Edit
+or Deactivate. New product and Edit open `SkuForm.tsx` in a side panel;
+Opening stock (§7) opens in the same panel.
+
