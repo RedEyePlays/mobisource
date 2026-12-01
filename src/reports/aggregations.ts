@@ -263,8 +263,15 @@ export function splitProportionally(totalCents: number, weights: number[]): numb
   return shares
 }
 
-export function netCostSharesByLine(
-  orders: SalesOrderForCostShare[],
+/**
+ * Every line's share of its order's sale costs, keyed `${orderId}#${lineIndex}`
+ * for every line (serialized and bulk alike) — the one place the split
+ * happens. netCostSharesByLine re-keys these for its readers; the Profit
+ * reports (profit.ts) read them as-is, since an itemId can appear on two
+ * orders (sold, restocked, resold) and must not overwrite itself.
+ */
+export function costSharesByOrderLine(
+  orders: { orderId: string; lines: { unitPrice: Cents; qty: number }[] }[],
   costs: OrderCostForShare[],
 ): Map<string, Cents> {
   const totalCostByOrder = new Map<string, number>()
@@ -280,12 +287,24 @@ export function netCostSharesByLine(
 
     const weights = order.lines.map((line) => line.unitPrice * line.qty)
     const splitShares = splitProportionally(totalCost, weights)
+    order.lines.forEach((_, i) => shares.set(`${order.orderId}#${i}`, cents(splitShares[i])))
+  }
+  return shares
+}
+
+export function netCostSharesByLine(
+  orders: SalesOrderForCostShare[],
+  costs: OrderCostForShare[],
+): Map<string, Cents> {
+  const byLine = costSharesByOrderLine(orders, costs)
+  const shares = new Map<string, Cents>()
+  for (const order of orders) {
     order.lines.forEach((line, i) => {
-      const key = line.itemId ?? `${order.orderId}#${i}`
-      shares.set(key, cents(splitShares[i]))
+      const share = byLine.get(`${order.orderId}#${i}`)
+      if (share == null) return
+      shares.set(line.itemId ?? `${order.orderId}#${i}`, share)
     })
   }
-
   return shares
 }
 
