@@ -169,7 +169,8 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
     <div className="page-form">
       <PageHeader title="Receive a shipment" />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 md:grid md:grid-cols-3">
+        <div className="form-panel form-grid">
+          <h3 className="panel-title sm:col-span-2">Shipment</h3>
           <label className="field">
             Supplier
             <input value={supplier} onChange={(e) => setSupplier(e.target.value)} className="input" required />
@@ -190,16 +191,28 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
               required
             />
           </label>
+          <label className="field">
+            HST paid on this shipment (CAD, if any)
+            <input
+              value={hstPaid}
+              onChange={(e) => setHstPaid(e.target.value)}
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="0.00"
+              className="input"
+            />
+          </label>
         </div>
 
-        <div className="card p-3">
-          <p className="section-title mb-2">Shipping</p>
+        <div className="form-panel">
+          <h3 className="panel-title mb-3">Shipping</h3>
           <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:gap-4">
-            <label className="flex items-center gap-2">
+            <label className="flex items-center gap-2 text-[13px]">
               <input type="radio" checked={shippingKnown} onChange={() => setShippingKnown(true)} className="checkbox" />
               Known now
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex items-center gap-2 text-[13px]">
               <input type="radio" checked={!shippingKnown} onChange={() => setShippingKnown(false)} className="checkbox" />
               Pending — apply it later
             </label>
@@ -224,30 +237,18 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
                 step="0.01"
                 min="0"
                 placeholder="Total shipping"
-                className="input flex-1"
+                className="input sm:flex-1"
                 required
               />
             </div>
           )}
         </div>
 
-        <label className="field">
-          HST paid on this shipment (CAD, if any)
-          <input
-            value={hstPaid}
-            onChange={(e) => setHstPaid(e.target.value)}
-            type="number"
-            step="0.01"
-            min="0"
-            placeholder="0.00"
-            className="input"
-          />
-        </label>
 
         <div className="flex flex-col gap-3">
-          <p className="section-title">Lines</p>
+          <h3 className="panel-title">Lines</h3>
           {lines.map((line) => (
-            <div key={line.key} className="card p-3">
+            <div key={line.key} className="form-panel">
               <div className="flex flex-col gap-2 sm:grid sm:grid-cols-4">
                 <label className="field text-[13px]">
                   Supplier SKU
@@ -379,7 +380,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
         )}
 
         {!printWarning && (
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="form-actions">
             <button type="submit" disabled={submitting} className="btn-primary">
               {submitting ? 'Receiving…' : 'Receive shipment'}
             </button>

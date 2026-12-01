@@ -88,9 +88,9 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
           }
         />
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="table-wrap divide-y divide-line-2">
           {batches.map((batch) => (
-            <div key={batch.batchId} className="card p-3">
+            <div key={batch.batchId} className="px-4 py-2.5">
               <button
                 onClick={() => toggleExpand(batch.batchId)}
                 className="flex w-full flex-wrap items-center justify-between gap-2 text-left"

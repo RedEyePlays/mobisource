@@ -170,7 +170,7 @@ export default function ApplyShippingForm({
             step="0.01"
             min="0"
             placeholder="Total shipping"
-            className="input flex-1"
+            className="input sm:flex-1"
             required
           />
         </div>
