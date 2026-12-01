@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { collection, getDocs, orderBy, query } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -49,7 +50,7 @@ export default function CloseList() {
   ]
 
   return (
-    <div className="p-4 sm:p-6">
+    <div className="page">
       <PageHeader
         title="Close history"
         action={

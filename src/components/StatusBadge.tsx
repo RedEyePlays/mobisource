@@ -11,10 +11,10 @@ type Tone = 'green' | 'amber' | 'red' | 'blue' | 'indigo' | 'slate'
 
 const STOCK_ITEM_TONE: Record<StockItemStatus, Tone> = {
   inStock: 'green',
-  reserved: 'amber',
-  sold: 'blue',
-  scrapped: 'red',
-  returned: 'slate',
+  reserved: 'blue',
+  sold: 'indigo',
+  scrapped: 'slate',
+  returned: 'amber',
 }
 
 const DONOR_TONE: Record<DonorStatus, Tone> = {

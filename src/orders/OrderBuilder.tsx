@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
@@ -115,7 +116,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
       : null
     const quoteIsUsd = quote.currency === 'USD'
     return (
-      <div className="mx-auto max-w-lg p-4 sm:p-6">
+      <div className="page-form">
         <PageHeader title="Review quote" />
         <div className="table-wrap mb-4">
           <table className="table-base">
@@ -129,11 +130,11 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
             <tbody>
               {quote.lines.map((line) => (
                 <tr key={line.itemId}>
-                  <td className="font-mono text-sm">{line.skuCode}</td>
+                  <td className="font-mono text-[13px]">{line.skuCode}</td>
                   <td>
                     {formatMoney(line.unitPrice)}
                     {line.unitPriceOriginal != null && (
-                      <span className="text-muted text-sm"> (${((line.unitPriceOriginal as ForeignCents) / 100).toFixed(2)} USD)</span>
+                      <span className="text-muted text-[13px]"> (${((line.unitPriceOriginal as ForeignCents) / 100).toFixed(2)} USD)</span>
                     )}
                   </td>
                   {showCost && <td>{formatMoney(line.unitCost!)}</td>}
@@ -146,25 +147,25 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
         <div className="card mb-4 flex flex-col gap-3 p-4">
           {quoteIsUsd && (
             <div className="flex items-center justify-between">
-              <span className="text-muted text-sm">Currency:</span>
+              <span className="text-muted text-[13px]">Currency:</span>
               <span className="num-md">USD @ {quote.fxRate}</span>
             </div>
           )}
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Subtotal (CAD):</span>
+            <span className="text-muted text-[13px]">Subtotal (CAD):</span>
             <Money amount={quote.subtotal} size="md" />
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Tax:</span>
+            <span className="text-muted text-[13px]">Tax:</span>
             <Money amount={quote.tax} size="md" />
           </div>
-          <div className="flex items-center justify-between border-t border-slate-200 pt-3 dark:border-slate-800">
+          <div className="flex items-center justify-between border-t border-line pt-3">
             <span className="section-title">Total:</span>
             <Money amount={quote.total} size="hero" />
           </div>
           {showCost && (
             <div className="flex items-center justify-between">
-              <span className="text-muted text-sm">Margin:</span>
+              <span className="text-muted text-[13px]">Margin:</span>
               <Money amount={margin as Cents} size="md" />
             </div>
           )}
@@ -203,7 +204,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="mx-auto max-w-lg p-4 sm:p-6">
+    <div className="page-form">
       <PageHeader title="Build order" />
 
       <label className="field mb-4">
@@ -270,7 +271,7 @@ export default function OrderBuilder({ onDone }: { onDone: () => void }) {
                         className="checkbox"
                       />
                     </td>
-                    <td className="font-mono text-sm">{item.skuCode}</td>
+                    <td className="font-mono text-[13px]">{item.skuCode}</td>
                     <td>{item.grade}</td>
                     {isUsd && (
                       <td>

@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import { useAuth } from '../AuthContext'
 import PageHeader from '../components/PageHeader'
@@ -32,12 +33,14 @@ export default function SettingsScreen() {
       <PageHeader title="Settings" subtitle={isOwner ? undefined : 'Device settings — owner sign-in required for the rest'} />
 
       {isOwner && (
-        <div className="flex gap-2 overflow-x-auto border-b border-slate-200 px-4 sm:px-6 dark:border-slate-800">
+        <div className="px-4 pt-4 sm:px-6 sm:pt-5">
+          <div className="tab-bar mb-0">
           {tabs.map((t) => (
             <button key={t.key} onClick={() => setTab(t.key)} className={tab === t.key ? 'tab-link-on' : 'tab-link-off'}>
               {t.label}
             </button>
           ))}
+          </div>
         </div>
       )}
 

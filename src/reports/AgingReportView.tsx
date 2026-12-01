@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useMemo } from 'react'
 import { agingBuckets } from './aggregations'
 import DataList from '../components/DataList'
@@ -33,7 +34,7 @@ export default function AgingReportView({ stockItems, now }: { stockItems: Stock
       key: 'skuCode',
       header: 'SKU code',
       cardSubtitle: true,
-      cell: (row) => <span className="font-mono text-xs">{row.skuCode}</span>,
+      cell: (row) => <span className="font-mono text-[12px]">{row.skuCode}</span>,
     },
     { key: 'days', header: 'Days in stock', cell: (row) => row.days },
     {

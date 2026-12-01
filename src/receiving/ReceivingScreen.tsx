@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import BulkReceiveForm from './BulkReceiveForm'
 import PendingShipping from './PendingShipping'
@@ -16,12 +17,14 @@ export default function ReceivingScreen() {
 
   return (
     <div>
-      <div className="flex gap-2 overflow-x-auto border-b border-slate-200 px-4 pt-4 sm:px-6 dark:border-slate-800">
+      <div className="px-4 pt-4 sm:px-6 sm:pt-5">
+        <div className="tab-bar mb-0">
         {TABS.map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)} className={tab === t.key ? 'tab-link-on' : 'tab-link-off'}>
             {t.label}
           </button>
         ))}
+        </div>
       </div>
 
       {tab === 'receive' && <BulkReceiveForm onDone={() => setTab('stock')} />}

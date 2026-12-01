@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { Fragment, useEffect, useState } from 'react'
 import { collection, doc, documentId, getDoc, getDocs, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -51,19 +52,19 @@ function TeardownParts({ teardownId }: { teardownId: string }) {
     }
   }, [teardownId, showCost])
 
-  if (loading) return <p className="text-muted pl-4 text-sm">Loading parts…</p>
-  if (!teardown) return <p className="text-muted pl-4 text-sm">Teardown record not found.</p>
+  if (loading) return <p className="text-muted pl-4 text-[13px]">Loading parts…</p>
+  if (!teardown) return <p className="text-muted pl-4 text-[13px]">Teardown record not found.</p>
 
   const allocatedCostBySku = new Map((teardownCosts?.allocations ?? []).map((a) => [a.skuCode, a.allocatedCost]))
   const harvestedSkuCodes = [...new Set(items.map((i) => i.skuCode))]
 
   return (
-    <div className="flex flex-col gap-2 py-2 pl-0 text-sm sm:pl-4">
+    <div className="flex flex-col gap-2 py-2 pl-0 text-[13px] sm:pl-4">
       {harvestedSkuCodes.map((skuCode) => (
         <div key={skuCode} className="data-card-row">
           <span>
             {describeSkuCode(skuCode)}
-            <span className="text-muted ml-2 font-mono text-xs">{skuCode}</span>
+            <span className="text-muted ml-2 font-mono text-[12px]">{skuCode}</span>
           </span>
           {showCost && allocatedCostBySku.has(skuCode) && <Money amount={allocatedCostBySku.get(skuCode)!} size="sm" />}
         </div>
@@ -120,7 +121,7 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
   }, [refreshKey, showCost])
 
   return (
-    <div className="p-4 sm:p-6">
+    <div className="page">
       <PageHeader
         title="Donors"
         action={
@@ -157,14 +158,14 @@ export default function DonorList({ onIntake }: { onIntake: () => void }) {
               <div key={donor.id} className="data-card">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate text-base font-semibold">{modelLabel(donor.model)}</p>
-                    <p className="text-muted truncate text-sm">
+                    <p className="truncate text-[13px] font-semibold">{modelLabel(donor.model)}</p>
+                    <p className="text-muted truncate text-[13px]">
                       {donor.imei || `No IMEI — ${donor.imeiBlankReason}`}
                     </p>
                   </div>
                   <DonorStatusBadge status={donor.status} />
                 </div>
-                <div className="flex flex-col gap-1 border-t border-slate-100 pt-2 dark:border-slate-800/80">
+                <div className="flex flex-col gap-1 border-t border-line-2 pt-2">
                   <div className="data-card-row">
                     <span className="text-muted">Condition</span>
                     <span>{donor.condition}</span>

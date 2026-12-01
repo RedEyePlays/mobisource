@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
@@ -95,7 +96,7 @@ export default function CountScreen() {
   }
 
   return (
-    <div className="mx-auto max-w-lg p-4 sm:p-6">
+    <div className="page-form">
       <PageHeader title="Cycle count" />
 
       {!sku ? (
@@ -113,10 +114,10 @@ export default function CountScreen() {
                 key={s.skuCode}
                 type="button"
                 onClick={() => void pickSku(s)}
-                className="card active:bg-slate-100 dark:active:bg-slate-800 px-2 py-1.5 text-left"
+                className="card active:bg-panel-2 px-2 py-1.5 text-left"
               >
-                <div className="text-sm font-semibold">{skuLabel(s)}</div>
-                <div className="text-muted font-mono text-xs">{s.skuCode}</div>
+                <div className="text-[13px] font-semibold">{skuLabel(s)}</div>
+                <div className="text-muted font-mono text-[12px]">{s.skuCode}</div>
               </button>
             ))}
           </div>
@@ -125,11 +126,11 @@ export default function CountScreen() {
         <div className="card mb-4 flex flex-col gap-3 p-4">
           <p className="section-title">Adjustment committed</p>
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">SKU</span>
-            <span className="text-sm font-semibold">{skuLabel(sku)}</span>
+            <span className="text-muted text-[13px]">SKU</span>
+            <span className="text-[13px] font-semibold">{skuLabel(sku)}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Variance applied</span>
+            <span className="text-muted text-[13px]">Variance applied</span>
             <span className="num-md">{result.delta > 0 ? `+${result.delta}` : result.delta}</span>
           </div>
           <button onClick={reset} className="btn-primary btn-block mt-2">
@@ -140,12 +141,12 @@ export default function CountScreen() {
         <div className="card mb-4 flex flex-col gap-4 p-4">
           <div>
             <p className="eyebrow">SKU</p>
-            <p className="text-base font-semibold">{skuLabel(sku)}</p>
-            <p className="text-muted font-mono text-sm">{sku.skuCode}</p>
+            <p className="text-[13px] font-semibold">{skuLabel(sku)}</p>
+            <p className="text-muted font-mono text-[13px]">{sku.skuCode}</p>
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">System count</span>
+            <span className="text-muted text-[13px]">System count</span>
             <span className="num-md">{loadingCount ? '…' : systemQty}</span>
           </div>
 
@@ -163,7 +164,7 @@ export default function CountScreen() {
 
           {variance != null && (
             <div className="flex items-center justify-between">
-              <span className="text-muted text-sm">Variance</span>
+              <span className="text-muted text-[13px]">Variance</span>
               <span className={variance !== 0 ? 'num-md text-danger' : 'num-md'}>
                 {variance > 0 ? `+${variance}` : variance}
               </span>

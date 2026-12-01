@@ -1,0 +1,39 @@
+@reference "../index.css";
+
+/* Home KPI strip: hairlines between cells in both the 2×2 (phone/tablet)
+   and the 1×4 (desktop) layouts, never doubled against the panel edge. */
+.home-kpis > .kpi {
+  border-top: 0;
+  border-left: 0;
+}
+.home-kpis > .kpi:nth-child(2n) {
+  border-left: 1px solid var(--line-2);
+}
+.home-kpis > .kpi:nth-child(n + 3) {
+  border-top: 1px solid var(--line-2);
+}
+@media (min-width: 64rem) {
+  .home-kpis > .kpi:nth-child(n + 2) {
+    border-left: 1px solid var(--line-2);
+  }
+  .home-kpis > .kpi:nth-child(n + 3) {
+    border-top: 0;
+  }
+}
+@media (max-width: 39.99rem) {
+  .home-kpis .kpi {
+    padding: 12px 14px;
+  }
+  .home-kpis .kpi-value,
+  .home-kpis .kpi-value .num-hero {
+    font-size: 21px;
+  }
+}
+
+/* Inventory / SKUs: the small menu a "+ Filter" pill opens */
+.pill-menu {
+  @apply absolute left-0 z-20 mt-1 max-h-72 min-w-44 overflow-y-auto rounded-ctl border border-line bg-panel py-1 shadow-lg;
+}
+.pill-menu button {
+  @apply flex h-8 w-full items-center px-3 text-left text-[13px] text-ink hover:bg-panel-2;
+}

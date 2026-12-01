@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { IconSearch } from './icons'
 
 /** Search box + filter controls atop a list, laid out consistently everywhere. */
 export default function Toolbar({
@@ -15,12 +16,15 @@ export default function Toolbar({
   return (
     <div className="toolbar">
       {onSearchChange && (
-        <input
-          value={search ?? ''}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder={searchPlaceholder}
-          className="input min-h-10 flex-1 basis-48 py-2 text-sm"
-        />
+        <label className="search-field basis-full sm:basis-auto">
+          <IconSearch />
+          <input
+            value={search ?? ''}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder={searchPlaceholder}
+            aria-label={searchPlaceholder}
+          />
+        </label>
       )}
       {children}
     </div>

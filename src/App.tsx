@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AuthProvider, isAtLeast, useAuth } from './AuthContext'
 import { SECTION_MIN_ROLE } from './sectionRoles'
@@ -29,7 +29,32 @@ import SupplierForm from './suppliers/SupplierForm'
 import PhoneBatchList from './phoneBatches/PhoneBatchList'
 import ReceivePhoneBatchForm from './phoneBatches/ReceivePhoneBatchForm'
 import SettingsScreen from './settings/SettingsScreen'
-import { IconBox, IconCart, IconChevronLeft, IconClose, IconDollar, IconHome, IconMore, IconPhone, IconSettings, IconTag, IconUsers } from './components/icons'
+import {
+  IconBox,
+  IconCart,
+  IconCash,
+  IconChart,
+  IconCheck,
+  IconClose,
+  IconFactory,
+  IconGrid,
+  IconHome,
+  IconLayers,
+  IconList,
+  IconMore,
+  IconPhone,
+  IconReceipt,
+  IconSearch,
+  IconSettings,
+  IconTag,
+  IconTruck,
+  IconUsers,
+  IconWrench,
+} from './components/icons'
+import { TopBarContext } from './shell/topBar'
+import { useNavBadges } from './shell/useNavBadges'
+import JumpPalette from './shell/JumpPalette'
+import { ROLE_LABEL } from './shell/roleLabel'
 import type { Buyer, SalesOrder, Sku, Supplier, TeardownProfile } from './types'
 
 type Section =
@@ -55,97 +80,79 @@ type View = 'list' | 'form' | 'return'
 interface NavItem {
   key: Section
   label: string
+  icon: () => ReactNode
 }
 
 interface NavGroup {
   key: string
   label: string
-  icon: () => ReactNode
   sections: NavItem[]
 }
 
-// docs/SCHEMA.md §22 — the minimum role a *nav entry* requires. Omitted
-// means staff+ (visible to everyone signed in): true for every section
-// that mixes staff-level and manager-level functionality internally
-// (e.g. buyers/suppliers are staff-viewable but manager-editable, orders
-// is staff-viewable/reprintable but manager-buildable/returnable) — those
-// gate their own create/edit/return actions component-side instead of
-// hiding the whole nav entry. A section listed here is entirely manager+
-// (or owner+) with nothing for staff to do in it at all, so hiding the
-// nav entry itself is correct, not just a redundant extra gate.
+// docs/SCHEMA.md §22 — the minimum role a *nav entry* requires lives in
+// src/sectionRoles.ts. Omitted means staff+ (visible to everyone signed
+// in): true for every section that mixes staff-level and manager-level
+// functionality internally — those gate their own create/edit/return
+// actions component-side instead of hiding the whole nav entry.
 
-// docs/UI brief — the 15 sections grouped so the sidebar/bottom-nav reads
-// as a handful of things, not fifteen flat tabs.
+// Grouped as in docs/design/mobisource-ui-reference.html.
 const NAV_GROUPS: NavGroup[] = [
   {
     key: 'sell',
     label: 'Sell',
-    icon: IconCart,
     sections: [
-      { key: 'pos', label: 'Sell' },
-      { key: 'orders', label: 'Orders' },
-      { key: 'dailyClose', label: 'Daily close' },
+      { key: 'pos', label: 'Sell', icon: IconCart },
+      { key: 'orders', label: 'Orders', icon: IconList },
+      { key: 'dailyClose', label: 'Daily close', icon: IconCash },
     ],
   },
   {
     key: 'stock',
     label: 'Stock',
-    icon: IconBox,
     sections: [
-      { key: 'inventory', label: 'Inventory' },
-      { key: 'count', label: 'Count' },
-      { key: 'receiving', label: 'Receiving' },
+      { key: 'inventory', label: 'Inventory', icon: IconBox },
+      { key: 'count', label: 'Count', icon: IconCheck },
+      { key: 'receiving', label: 'Receiving', icon: IconTruck },
     ],
   },
   {
     key: 'phones',
     label: 'Phones',
-    icon: IconPhone,
     sections: [
-      { key: 'phoneBatches', label: 'Phone batches' },
-      { key: 'donors', label: 'Donors' },
-      { key: 'teardown', label: 'Teardown' },
+      { key: 'phoneBatches', label: 'Phone batches', icon: IconLayers },
+      { key: 'donors', label: 'Donors', icon: IconPhone },
+      { key: 'teardown', label: 'Teardown', icon: IconWrench },
     ],
   },
   {
     key: 'catalog',
     label: 'Catalog',
-    icon: IconTag,
     sections: [
-      { key: 'skus', label: 'SKUs' },
-      { key: 'teardownProfiles', label: 'Teardown profiles' },
+      { key: 'skus', label: 'SKUs', icon: IconTag },
+      { key: 'teardownProfiles', label: 'Teardown profiles', icon: IconGrid },
     ],
   },
   {
     key: 'people',
-    label: 'People',
-    icon: IconUsers,
+    label: 'People · Money',
     sections: [
-      { key: 'buyers', label: 'Buyers' },
-      { key: 'suppliers', label: 'Suppliers' },
+      { key: 'buyers', label: 'Buyers', icon: IconUsers },
+      { key: 'suppliers', label: 'Suppliers', icon: IconFactory },
+      { key: 'expenses', label: 'Expenses', icon: IconReceipt },
+      { key: 'reports', label: 'Reports', icon: IconChart },
     ],
-  },
-  {
-    key: 'money',
-    label: 'Money',
-    icon: IconDollar,
-    sections: [
-      { key: 'expenses', label: 'Expenses' },
-      { key: 'reports', label: 'Reports' },
-    ],
-  },
-  {
-    key: 'settings',
-    label: 'Settings',
-    icon: IconSettings,
-    // docs/SCHEMA.md §22 — the nav entry itself is staff+ (not owner-only):
-    // "this device's printer" must be reachable by every role.
-    // SettingsScreen shows only that device tab to a non-owner and the
-    // business/tax/users tabs only to an owner — it, not this nav entry,
-    // is where that further restriction happens.
-    sections: [{ key: 'settings', label: 'Settings' }],
   },
 ]
+
+// docs/SCHEMA.md §22 — Settings opens from the gear by the user, and its
+// nav entry is staff+ (not owner-only): "this device's printer" must be
+// reachable by every role. SettingsScreen restricts the other tabs.
+const SETTINGS_ITEM: NavItem = { key: 'settings', label: 'Settings', icon: IconSettings }
+const HOME_ITEM: NavItem = { key: 'home', label: 'Home', icon: IconHome }
+
+const SECTION_LABEL: Record<Section, string> = Object.fromEntries(
+  [HOME_ITEM, SETTINGS_ITEM, ...NAV_GROUPS.flatMap((g) => g.sections)].map((s) => [s.key, s.label]),
+) as Record<Section, string>
 
 // The bottom tab bar's four fixed tabs (phone) — Home plus the first
 // section of the three groups used most often standing at the bench.
@@ -159,10 +166,17 @@ const BOTTOM_TABS: { key: Section; label: string; icon: () => ReactNode }[] = [
 function Wordmark() {
   return (
     <span className="wordmark">
-      <span className="wordmark-mark">MS</span>
+      <span className="wordmark-mark">M</span>
       MobiSource
     </span>
   )
+}
+
+function initials(email: string | null | undefined): string {
+  const local = (email ?? '').split('@')[0]
+  const parts = local.split(/[._-]+/).filter(Boolean)
+  const letters = parts.length >= 2 ? parts[0][0] + parts[1][0] : local.slice(0, 2)
+  return (letters || 'ME').toUpperCase()
 }
 
 function AppShell() {
@@ -171,8 +185,23 @@ function AppShell() {
   const [view, setView] = useState<View>('list')
   const [editingRecord, setEditingRecord] = useState<Sku | Buyer | TeardownProfile | Supplier | null>(null)
   const [returningOrder, setReturningOrder] = useState<SalesOrder | null>(null)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [topBarSlot, setTopBarSlot] = useState<HTMLElement | null>(null)
+  const topBarRef = useCallback((node: HTMLDivElement | null) => setTopBarSlot(node), [])
+  const badges = useNavBadges(role, `${section}:${view}`)
+
+  // ⌘K / Ctrl+K opens the jump-to-page palette from anywhere.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPaletteOpen((open) => !open)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
 
   // A role change (Settings → Users, or a demotion/disable landing live via
   // AuthContext's userRoleVersions watch) can make the section currently
@@ -217,81 +246,79 @@ function AppShell() {
   })).filter((group) => group.sections.length > 0)
   const visibleBottomTabs = BOTTOM_TABS.filter((tab) => isAtLeast(role, SECTION_MIN_ROLE[tab.key] ?? 'staff'))
 
-  const activeGroupKey = visibleGroups.find((g) => g.sections.some((s) => s.key === section))?.key
+  const jumpTargets = [
+    { ...HOME_ITEM, group: 'Home' },
+    ...visibleGroups.flatMap((g) => g.sections.map((s) => ({ ...s, group: g.label }))),
+    { ...SETTINGS_ITEM, group: 'Settings' },
+  ]
+
+  function badgeFor(key: Section): ReactNode {
+    if (key === 'orders' && badges.orders) return <span className="sidebar-count">{badges.orders}</span>
+    if (key === 'teardown' && badges.teardown) return <span className="sidebar-count">{badges.teardown}</span>
+    if (key === 'dailyClose' && badges.dailyCloseDue)
+      return <span className="count-dot ml-auto" aria-label="Yesterday's till isn't closed" />
+    return null
+  }
+
+  function navButton(item: NavItem, className: (on: boolean) => string) {
+    return (
+      <button key={item.key} onClick={() => goToSection(item.key)} className={className(section === item.key)}>
+        <item.icon />
+        {item.label}
+        {badgeFor(item.key)}
+      </button>
+    )
+  }
 
   return (
+    <TopBarContext.Provider value={topBarSlot}>
     <div className="surface-page flex">
       {/* Desktop sidebar */}
-      <aside
-        className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-slate-200 bg-white transition-[width] duration-150 sm:flex dark:border-slate-800 dark:bg-slate-950 ${
-          sidebarCollapsed ? 'w-16' : 'w-60'
-        }`}
-      >
-        <div className="flex items-center justify-between gap-2 border-b border-slate-200 p-3 dark:border-slate-800">
-          {!sidebarCollapsed && (
-            <button onClick={() => goToSection('home')} className="min-w-0">
-              <Wordmark />
-            </button>
-          )}
+      <aside className="sidebar">
+        <button onClick={() => goToSection('home')} className="mb-3.5 px-2 pt-1 text-left">
+          <Wordmark />
+        </button>
+        <button onClick={() => setPaletteOpen(true)} className="sidebar-search">
+          <IconSearch />
+          Search or jump to…
+          <kbd>⌘K</kbd>
+        </button>
+
+        <nav className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-3" aria-label="Primary">
+          {navButton(HOME_ITEM, (on) => (on ? 'sidebar-link-on' : 'sidebar-link-off'))}
+          {visibleGroups.map((group) => (
+            <div key={group.key}>
+              <p className="sidebar-group-title">{group.label}</p>
+              {group.sections.map((item) => navButton(item, (on) => (on ? 'sidebar-link-on' : 'sidebar-link-off')))}
+            </div>
+          ))}
+        </nav>
+
+        <div className="sidebar-me">
+          <span className="avatar">{initials(user.email)}</span>
+          <span className="min-w-0">
+            <b className="block truncate text-[12.5px] font-medium text-white">{user.displayName || user.email}</b>
+            <small className="block text-[11.5px] text-side-ink-2">{ROLE_LABEL[role]}</small>
+          </span>
           <button
-            onClick={() => setSidebarCollapsed((v) => !v)}
-            className="overflow-menu-trigger"
-            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={() => goToSection('settings')}
+            className={`ml-auto grid h-7 w-7 place-items-center rounded-md hover:bg-side-2 ${
+              section === 'settings' ? 'text-white' : 'text-side-ink-2'
+            }`}
+            aria-label="Settings"
+            title="Settings"
           >
-            <span className={sidebarCollapsed ? 'rotate-180' : ''}>
-              <IconChevronLeft />
-            </span>
+            <IconSettings />
           </button>
         </div>
-
-        <nav className="flex-1 overflow-y-auto px-2 pb-4">
-          <button
-            onClick={() => goToSection('home')}
-            className={`mt-2 w-full ${section === 'home' ? 'sidebar-link-on' : 'sidebar-link-off'} ${
-              sidebarCollapsed ? 'justify-center' : ''
-            }`}
-            title="Home"
-          >
-            <IconHome />
-            {!sidebarCollapsed && 'Home'}
-          </button>
-
-          {sidebarCollapsed
-            ? visibleGroups.map((group) => (
-                <button
-                  key={group.key}
-                  onClick={() => goToSection(group.sections[0].key)}
-                  className={`mt-1 w-full justify-center ${
-                    activeGroupKey === group.key ? 'sidebar-link-on' : 'sidebar-link-off'
-                  }`}
-                  title={group.label}
-                >
-                  <group.icon />
-                </button>
-              ))
-            : visibleGroups.map((group) => (
-                <div key={group.key}>
-                  <p className="sidebar-group-title">{group.label}</p>
-                  {group.sections.map((item) => (
-                    <button
-                      key={item.key}
-                      onClick={() => goToSection(item.key)}
-                      className={`w-full ${section === item.key ? 'sidebar-link-on' : 'sidebar-link-off'}`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              ))}
-        </nav>
       </aside>
 
       {/* Main column */}
-      <div className="min-h-screen min-w-0 flex-1 pb-20 sm:pb-0">
-        {/* Phone top bar: wordmark only (nav lives at the bottom) */}
-        <div className="sticky top-0 z-10 flex items-center border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-sm sm:hidden dark:border-slate-800 dark:bg-slate-950/95">
-          <Wordmark />
-        </div>
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col pb-[58px] sm:pb-0">
+        <header className="topbar">
+          <div ref={topBarRef} className="topbar-slot flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 py-2" />
+          <h1 className="topbar-default page-title">{SECTION_LABEL[section]}</h1>
+        </header>
 
         {section === 'home' && (
           <Home
@@ -304,12 +331,13 @@ function AppShell() {
               setSection('donors')
               setView('form')
             }}
+            onOpenSection={goToSection}
           />
         )}
 
         {section === 'pos' && <PosScreen />}
 
-        {section === 'inventory' && <StockList />}
+        {section === 'inventory' && <StockList onStartCount={() => goToSection('count')} />}
 
         {section === 'count' && <CountScreen />}
 
@@ -423,10 +451,7 @@ function AppShell() {
             {tab.label}
           </button>
         ))}
-        <button
-          onClick={() => setMoreOpen(true)}
-          className={moreOpen ? 'bottom-nav-link-on' : 'bottom-nav-link-off'}
-        >
+        <button onClick={() => setMoreOpen(true)} className={moreOpen ? 'bottom-nav-link-on' : 'bottom-nav-link-off'}>
           <IconMore />
           More
         </button>
@@ -436,34 +461,36 @@ function AppShell() {
         <>
           <div className="overlay-backdrop sm:hidden" onClick={() => setMoreOpen(false)} />
           <div className="sheet-panel sm:hidden" role="dialog" aria-modal="true" aria-label="More sections">
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-1 flex items-center justify-between">
               <p className="section-title">More</p>
               <button onClick={() => setMoreOpen(false)} className="overflow-menu-trigger" aria-label="Close">
                 <IconClose />
               </button>
             </div>
-            <div className="flex flex-col gap-4">
-              {visibleGroups.map((group) => (
-                <div key={group.key}>
-                  <p className="sidebar-group-title px-0">{group.label}</p>
-                  <div className="flex flex-col gap-0.5">
-                    {group.sections.map((item) => (
-                      <button
-                        key={item.key}
-                        onClick={() => goToSection(item.key)}
-                        className={section === item.key ? 'sidebar-link-on w-full' : 'sidebar-link-off w-full'}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
+            {visibleGroups.map((group) => (
+              <div key={group.key}>
+                <p className="sheet-group-title">{group.label}</p>
+                {group.sections.map((item) => navButton(item, (on) => (on ? 'sheet-link-on' : 'sheet-link-off')))}
+              </div>
+            ))}
+            <p className="sheet-group-title">Settings</p>
+            {navButton(SETTINGS_ITEM, (on) => (on ? 'sheet-link-on' : 'sheet-link-off'))}
           </div>
         </>
       )}
+
+      {paletteOpen && (
+        <JumpPalette
+          targets={jumpTargets}
+          onClose={() => setPaletteOpen(false)}
+          onJump={(key) => {
+            setPaletteOpen(false)
+            goToSection(key as Section)
+          }}
+        />
+      )}
     </div>
+    </TopBarContext.Provider>
   )
 }
 

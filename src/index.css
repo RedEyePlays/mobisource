@@ -1,20 +1,130 @@
 @import "tailwindcss";
 
 /* ---------------------------------------------------------------------------
- * MobiSource design system — mobile-first, bench-optimized, dark-mode aware.
+ * MobiSource design system — docs/design/mobisource-ui-reference.html.
  *
- * This app is used standing at a bench, on a phone, one-handed, with parts
- * in the other hand. Every screen shares this one set of component classes
- * instead of raw ad-hoc utilities, so the identity (indigo accent, rounded-xl
- * surfaces, generous tap targets) stays consistent everywhere rather than
- * drifting screen to screen. Dark mode follows the OS/browser preference
- * automatically (Tailwind's default `dark:` media-query variant) — no
- * manual toggle, since that would be a new interactive feature, not styling.
+ * The tokens below are copied exactly from the reference's :root and dark
+ * :root. Everything else in the app reads them through Tailwind (bg-panel,
+ * text-ink-2, border-line …) or through the component classes further
+ * down — never a hex value in a component.
  *
- * Tailwind v4's plain `@layer components` classes can't `@apply` each other
- * (only real Tailwind utilities), so each variant below is spelled out in
- * full rather than composed from a shared base class.
+ * Added on top of the reference, for WCAG AA only (the reference never puts
+ * these on screen as text or as an input's only boundary):
+ *   --ok-ink/--warn-ink/--bad-ink/--info-ink/--brand-ink-text — the status
+ *     colours used as *text*. Same as the base token in light mode; lighter
+ *     in dark mode, where the base tokens fall to 2.8–3.6:1 on the panels.
+ *     Status colours otherwise only ever appear as dots and soft fills.
+ *   --control-line — a form input's border. --line is 1.26:1 against a
+ *     panel, under the 3:1 a text field's boundary needs (WCAG 1.4.11).
+ * Dark mode follows the OS preference, like the reference.
  * ------------------------------------------------------------------------ */
+
+:root {
+  /* surfaces */
+  --bg: #f6f6f4;
+  --panel: #ffffff;
+  --panel-2: #fafaf9;
+  --line: #e7e5e1;
+  --line-2: #efede9;
+  /* ink */
+  --ink: #16171a;
+  --ink-2: #52555c;
+  --ink-3: #6b6e76;
+  /* sidebar */
+  --side: #111214;
+  --side-2: #1b1c20;
+  --side-ink: #c9cbd1;
+  --side-ink-2: #7c7f87;
+  /* brand + semantic */
+  --brand: #cc3d0a;
+  --brand-bright: #ff5a1f;
+  --brand-ink: #ffffff;
+  --brand-soft: #fff1ea;
+  --ok: #12805c;
+  --ok-soft: #e7f6ef;
+  --warn: #a15c00;
+  --warn-soft: #fff4de;
+  --bad: #c2262e;
+  --bad-soft: #fdecec;
+  --info: #2457c5;
+  --info-soft: #eaf0fd;
+  --r: 8px;
+  --r-lg: 12px;
+
+  /* AA additions (see header) */
+  --ok-ink: #0e7350;
+  --warn-ink: #a15c00;
+  --bad-ink: #c2262e;
+  --info-ink: #2457c5;
+  --brand-ink-text: #cc3d0a;
+  --control-line: #8c8983;
+  --dot-warn: #e09100;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d0e10;
+    --panel: #16171a;
+    --panel-2: #1b1c20;
+    --line: #26282d;
+    --line-2: #202226;
+    --ink: #ecedef;
+    --ink-2: #a3a6ad;
+    --ink-3: #8b8e96;
+    --side: #0a0b0c;
+    --side-2: #17181b;
+    --brand-soft: #3a1a0e;
+    --ok-soft: #0e2a20;
+    --warn-soft: #33240a;
+    --bad-soft: #3a1416;
+    --info-soft: #14223f;
+
+    --ok-ink: #3dbe8b;
+    --warn-ink: #e0a23c;
+    --bad-ink: #f2686e;
+    --info-ink: #7fa6f7;
+    --brand-ink-text: #ff7a45;
+    --control-line: #6e717a;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-side: var(--side);
+  --color-side-2: var(--side-2);
+  --color-side-ink: var(--side-ink);
+  --color-side-ink-2: var(--side-ink-2);
+  --color-brand: var(--brand);
+  --color-brand-bright: var(--brand-bright);
+  --color-brand-soft: var(--brand-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-ok-ink: var(--ok-ink);
+  --color-warn-ink: var(--warn-ink);
+  --color-bad-ink: var(--bad-ink);
+  --color-info-ink: var(--info-ink);
+  --color-brand-text: var(--brand-ink-text);
+  --color-control-line: var(--control-line);
+
+  --radius-ctl: var(--r);
+  --radius-panel: var(--r-lg);
+}
 
 @layer base {
   html {
@@ -22,265 +132,509 @@
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    font-feature-settings: 'cv11', 'ss01';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Money and counts line up in every column (reference: .num/.money). */
+  .tabular-nums,
+  td,
+  .money {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
 }
 
 @layer components {
   /* Page / surface scaffolding ------------------------------------------- */
   .surface-page {
-    @apply min-h-screen bg-slate-50 dark:bg-slate-950;
+    min-height: 100vh;
+    background: var(--bg);
   }
-  .card {
-    @apply rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-900/5 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none;
+  .card,
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+  }
+  /* Panel header row — title, muted count, actions (reference .ph). */
+  .panel-head {
+    @apply flex items-center gap-2 border-b border-line-2 px-4 py-3;
+  }
+  .panel-head h3,
+  .panel-title {
+    @apply text-[13px] font-semibold text-ink;
   }
   .page-title {
-    @apply text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50;
+    @apply text-[15px] font-semibold tracking-[-0.01em] text-ink;
   }
   .section-title {
-    @apply text-base font-semibold text-slate-900 dark:text-slate-100;
+    @apply text-[13px] font-semibold text-ink;
   }
-  /* Title row + actions at the top of a screen, with a hairline underneath
-     to separate it from the content — same shape repeated on every list
-     screen, so it's a shared class rather than copy-pasted utilities. */
   .page-header {
-    @apply mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-4 dark:border-slate-800;
+    @apply mb-4 flex flex-wrap items-center justify-between gap-2;
+  }
+  /* The thin top bar every page shares (App.tsx renders it; PageHeader
+     portals its title/summary/actions into it). */
+  .topbar {
+    @apply sticky top-0 z-10 flex min-h-[56px] items-center gap-3 border-b border-line bg-panel px-4 sm:px-6;
+  }
+  .topbar-summary {
+    @apply truncate text-[13px] text-ink-3;
   }
 
-  /* Buttons — min 44px tap target, thumb-reachable, bold identity color -- */
+  /* Buttons — 32px, 8px radius (26px/6px small). Ink-filled primary;
+     brand orange only for the money-moving actions (btn-brand). -------- */
+  .btn-primary,
+  .btn-brand,
+  .btn-secondary,
+  .btn-danger,
+  .btn-ghost {
+    @apply inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-ctl border px-3 text-[13px] font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-40;
+  }
   .btn-primary {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-base font-semibold text-white transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 active:scale-[0.98] active:bg-indigo-700 disabled:pointer-events-none disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400 dark:focus-visible:ring-offset-slate-950;
+    @apply border-ink bg-ink text-panel hover:opacity-90;
+  }
+  .btn-brand {
+    @apply border-brand bg-brand text-white hover:brightness-110;
   }
   .btn-secondary {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-base font-semibold text-slate-900 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 active:scale-[0.98] active:bg-slate-100 disabled:pointer-events-none disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800 dark:focus-visible:ring-offset-slate-950;
+    @apply border-line bg-panel text-ink hover:bg-panel-2;
   }
   .btn-danger {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-red-300 bg-white px-4 py-3 text-base font-semibold text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/60 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-50 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40 dark:border-red-900 dark:bg-slate-900 dark:text-red-400 dark:hover:bg-red-950 dark:focus-visible:ring-offset-slate-950;
+    @apply border-line bg-panel text-bad-ink hover:bg-bad-soft;
   }
   .btn-ghost {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-semibold text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 disabled:pointer-events-none disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800;
+    @apply border-transparent bg-transparent text-ink-2 hover:bg-panel-2 hover:text-ink;
   }
   .btn-sm {
-    @apply min-h-9 rounded-lg px-3 py-1.5 text-sm;
+    @apply h-[26px] rounded-md px-[9px] text-[12px];
   }
   .btn-block {
     @apply w-full;
   }
 
-  /* Big three-way / toggle buttons (teardown checklist, POS-speed flows) - */
+  /* Segmented choices (teardown outcome, payment method) --------------- */
   .btn-toggle-on {
-    @apply min-h-12 flex-1 rounded-xl border border-indigo-600 bg-indigo-600 text-base font-semibold text-white transition-colors;
+    @apply h-9 flex-1 rounded-ctl border-2 border-ink bg-panel text-[13px] font-semibold text-ink;
   }
   .btn-toggle-off {
-    @apply min-h-12 flex-1 rounded-xl border border-slate-300 bg-white text-base font-semibold text-slate-700 transition-colors dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200;
+    @apply h-9 flex-1 rounded-ctl border border-line bg-panel text-[13px] font-medium text-ink-2 hover:bg-panel-2;
   }
+  /* Category / option pills */
   .chip-on {
-    @apply min-h-9 rounded-full border border-indigo-600 bg-indigo-600 px-3.5 py-1.5 text-sm font-medium text-white transition-colors;
+    @apply inline-flex h-7 items-center rounded-full border border-ink bg-ink px-3 text-[13px] font-medium whitespace-nowrap text-panel;
   }
   .chip-off {
-    @apply min-h-9 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 transition-colors dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200;
+    @apply inline-flex h-7 items-center rounded-full border border-line bg-panel px-3 text-[13px] font-medium whitespace-nowrap text-ink-2 hover:text-ink;
   }
 
-  /* Forms ------------------------------------------------------------------ */
+  /* Filter pills (Inventory toolbar): dashed = add, solid = set ----------- */
+  .pill {
+    @apply inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-dashed border-line bg-panel px-2.5 text-[12.5px] font-medium whitespace-nowrap text-ink-2 hover:text-ink;
+  }
+  .pill-set {
+    @apply inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-panel px-2.5 text-[12.5px] font-medium whitespace-nowrap text-ink;
+  }
+  .pill-set b {
+    @apply font-semibold;
+  }
+
+  /* Segmented control (Parts / Bulk, Today / 7 days) -------------------- */
+  .seg {
+    @apply inline-flex gap-0.5 rounded-ctl border border-line bg-panel-2 p-0.5;
+  }
+  .seg-item {
+    @apply rounded-md px-2.5 py-1 text-[12.5px] font-medium whitespace-nowrap text-ink-2;
+  }
+  .seg-item-on {
+    @apply rounded-md bg-panel px-2.5 py-1 text-[12.5px] font-medium whitespace-nowrap text-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)];
+  }
+
+  /* Forms — 32px controls, labels above, errors under the field -------- */
   .field {
-    @apply flex flex-col gap-1.5 text-sm font-medium text-slate-700 dark:text-slate-300;
+    @apply flex flex-col gap-1 text-[12px] font-medium text-ink-2;
   }
-  .input {
-    @apply min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/40 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500;
+  .form-grid {
+    @apply grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2;
   }
+  .form-panel {
+    @apply rounded-panel border border-line bg-panel p-4;
+  }
+  .input,
   .select {
-    @apply min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/40 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100;
+    @apply h-8 w-full rounded-ctl border border-control-line bg-panel px-2.5 text-[13px] font-normal text-ink placeholder:text-ink-3 focus:border-ink focus:outline-none focus-visible:outline-none;
+  }
+  textarea.input {
+    @apply h-auto min-h-16 py-1.5;
   }
   .checkbox {
-    @apply h-5 w-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800;
+    @apply h-3.5 w-3.5 cursor-pointer;
+    accent-color: var(--ink);
+  }
+  .field-error {
+    @apply text-[12px] font-normal text-bad-ink;
   }
 
-  /* Banners / inline messages ---------------------------------------------- */
+  /* Banners / inline messages — soft fill, ink-coloured text ------------- */
   .banner-info {
-    @apply rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-200;
+    @apply rounded-ctl bg-info-soft px-3 py-2 text-[13px] text-info-ink;
   }
   .banner-success {
-    @apply rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200;
+    @apply rounded-ctl bg-ok-soft px-3 py-2 text-[13px] text-ok-ink;
   }
   .banner-warning {
-    @apply rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200;
+    @apply rounded-ctl bg-warn-soft px-3 py-2 text-[13px] text-warn-ink;
   }
   .banner-danger {
-    @apply rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200;
+    @apply rounded-ctl bg-bad-soft px-3 py-2 text-[13px] text-bad-ink;
   }
   .text-danger {
-    @apply text-red-600 dark:text-red-400;
+    @apply text-bad-ink;
+  }
+  .text-success {
+    @apply text-ok-ink;
+  }
+  .text-warning {
+    @apply text-warn-ink;
   }
   .text-muted {
-    @apply text-slate-500 dark:text-slate-400;
+    @apply text-ink-3;
   }
 
-  /* Loading / empty placeholders — one shared look everywhere a list or
-     form is waiting on data or has nothing to show, instead of a bare
-     line of text that reads as unfinished. ----------------------------- */
   .loading-state {
-    @apply flex items-center gap-2 py-6 text-slate-500 dark:text-slate-400;
+    @apply flex items-center gap-2 py-6 text-ink-3;
   }
   .spinner {
-    @apply h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-indigo-600 dark:border-slate-700 dark:border-t-indigo-400;
+    @apply h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-line border-t-brand-bright;
   }
   .empty-state {
-    @apply rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 px-6 py-10 text-center text-slate-500 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-400;
+    @apply rounded-panel border border-dashed border-line bg-panel px-6 py-10 text-center text-ink-3;
   }
 
-  /* Numbers legible at arm's length ----------------------------------------- */
+  /* Numbers ------------------------------------------------------------ */
   .num-hero {
-    @apply text-3xl font-bold tracking-tight text-slate-900 tabular-nums dark:text-slate-50;
+    @apply text-[26px] font-semibold tracking-[-0.02em] text-ink tabular-nums;
+  }
+  .num-total {
+    @apply text-[34px] font-bold tracking-[-0.03em] text-ink tabular-nums;
   }
   .num-lg {
-    @apply text-xl font-bold text-slate-900 tabular-nums dark:text-slate-50;
+    @apply text-[18px] font-semibold tracking-[-0.01em] text-ink tabular-nums;
   }
   .num-md {
-    @apply text-base font-semibold text-slate-900 tabular-nums dark:text-slate-100;
+    @apply text-[13px] font-semibold text-ink tabular-nums;
+  }
+  .num-sm {
+    @apply text-[13px] font-medium text-ink tabular-nums;
   }
   .eyebrow {
-    @apply text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400;
+    @apply text-[12px] font-semibold tracking-[0.06em] text-ink-2 uppercase;
+  }
+  .mono {
+    @apply font-mono text-[11.5px] text-ink-3;
   }
 
-  /* Tables — horizontally scrollable on narrow screens, no markup fork ----- */
+  /* Tables — the Inventory pattern: 40px rows, quiet header band -------- */
   .table-wrap {
-    @apply -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0;
+    @apply overflow-x-auto rounded-panel border border-line bg-panel;
   }
   .table-base {
-    @apply w-full min-w-max border-collapse text-left text-sm;
+    @apply w-full border-collapse text-left text-[13px];
   }
   .table-base th {
-    @apply border-b border-slate-200 py-2.5 pr-4 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400;
+    @apply border-b border-line-2 bg-panel-2 px-4 py-2 text-[11.5px] font-medium whitespace-nowrap text-ink-3;
   }
   .table-base td {
-    @apply border-b border-slate-100 py-2.5 pr-4 align-middle text-slate-800 dark:border-slate-800/80 dark:text-slate-200;
+    @apply h-10 border-b border-line-2 px-4 py-1.5 align-middle text-ink;
   }
-  .table-base tbody tr {
-    @apply transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40;
+  .table-base tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .table-base tbody tr:hover td {
+    @apply bg-panel-2;
+  }
+  .table-base .r {
+    @apply text-right;
+  }
+  .table-foot {
+    @apply flex items-center justify-between gap-2 border-t border-line-2 px-4 py-2.5 text-[12px] text-ink-3;
   }
 
-  /* Top nav ------------------------------------------------------------------ */
-  .nav-link-on {
-    @apply min-h-10 shrink-0 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold whitespace-nowrap text-white transition-colors;
-  }
-  .nav-link-off {
-    @apply min-h-10 shrink-0 rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 dark:text-slate-300 dark:hover:bg-slate-800;
-  }
-
-  /* Tab strip (Reports, Receiving) -------------------------------------------- */
+  /* Tabs --------------------------------------------------------------- */
   .tab-link-on {
-    @apply min-h-10 shrink-0 border-b-2 border-indigo-600 px-1 pb-2 text-sm font-semibold whitespace-nowrap text-slate-900 transition-colors dark:text-slate-50;
+    @apply shrink-0 border-b-2 border-ink px-0.5 pt-1 pb-2 text-[13px] font-medium whitespace-nowrap text-ink;
   }
   .tab-link-off {
-    @apply min-h-10 shrink-0 border-b-2 border-transparent px-1 pb-2 text-sm font-semibold whitespace-nowrap text-slate-500 transition-colors dark:text-slate-400;
+    @apply shrink-0 border-b-2 border-transparent px-0.5 pt-1 pb-2 text-[13px] font-medium whitespace-nowrap text-ink-3 hover:text-ink;
+  }
+  .nav-link-on {
+    @apply shrink-0 rounded-md bg-panel-2 px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-ink;
+  }
+  .nav-link-off {
+    @apply shrink-0 rounded-md px-3 py-1.5 text-[13px] font-medium whitespace-nowrap text-ink-2 hover:bg-panel-2;
   }
 
-  /* Sticky bottom action bar for primary actions, thumb reach -------------- */
+  /* Sticky bottom action bar (phone) ----------------------------------- */
   .action-bar {
-    @apply fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white/95 p-4 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-950/95;
+    @apply fixed inset-x-0 bottom-0 border-t border-line bg-panel p-3;
   }
 
-  .num-sm {
-    @apply text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100;
-  }
-
-  /* Status badges — one small pill per status value (StatusBadge.tsx),
-     a fixed palette so "in stock" is always green everywhere it appears
-     rather than each screen picking its own colour. --------------------- */
+  /* Status: a dot + muted label, never a filled block -------------------- */
   .badge {
-    @apply inline-flex min-h-6 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap;
+    @apply inline-flex items-center gap-1.5 text-[12px] font-medium whitespace-nowrap text-ink-2;
   }
-  .badge-green {
-    @apply bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300;
+  .badge::before {
+    content: '';
+    @apply h-[7px] w-[7px] shrink-0 rounded-full bg-ink-3;
   }
-  .badge-amber {
-    @apply bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300;
+  .badge-green::before {
+    background: var(--ok);
   }
-  .badge-red {
-    @apply bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300;
+  .badge-amber::before {
+    background: var(--dot-warn);
   }
-  .badge-blue {
-    @apply bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300;
+  .badge-red::before {
+    background: var(--bad);
   }
-  .badge-indigo {
-    @apply bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300;
+  .badge-blue::before,
+  .badge-indigo::before {
+    background: var(--info);
   }
-  .badge-slate {
-    @apply bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300;
+  .badge-slate::before {
+    background: var(--ink-3);
+  }
+  /* Grade chip (A/B/C/D/N) */
+  .grade {
+    @apply inline-grid h-5 min-w-[22px] place-items-center rounded-[5px] border border-line bg-panel-2 px-1 text-[11px] font-semibold text-ink;
+  }
+  .count-dot {
+    @apply h-1.5 w-1.5 shrink-0 rounded-full bg-brand-bright;
   }
 
-  /* App shell: wordmark, desktop sidebar, phone bottom tab bar ------------- */
+  /* App shell: dark sidebar --------------------------------------------- */
   .wordmark {
-    @apply flex items-center gap-2 text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-50;
+    @apply flex items-center gap-2.5 text-[14px] font-semibold tracking-[-0.01em] text-white;
   }
   .wordmark-mark {
-    @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white dark:bg-indigo-500;
+    @apply grid h-7 w-7 shrink-0 place-items-center rounded-[7px] bg-brand-bright text-[13px] font-bold text-white;
   }
-
+  .sidebar {
+    @apply sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col bg-side px-2.5 py-3.5 text-side-ink sm:flex;
+  }
+  .sidebar-search {
+    @apply mx-0.5 mb-3 flex h-[31px] w-[calc(100%-4px)] items-center gap-2 rounded-[7px] bg-side-2 px-2.5 text-left text-[12.5px] text-side-ink-2 hover:text-side-ink;
+  }
+  .sidebar-search kbd {
+    @apply ml-auto rounded border border-[#2A2C31] px-[5px] font-mono text-[10.5px] text-side-ink-2;
+  }
   .sidebar-group-title {
-    @apply px-3 pt-4 pb-1 text-xs font-semibold tracking-wide text-slate-400 uppercase dark:text-slate-500;
+    @apply px-2.5 pt-3.5 pb-1.5 text-[10.5px] font-semibold tracking-[0.07em] text-side-ink-2 uppercase;
+  }
+  .sidebar-link-on,
+  .sidebar-link-off {
+    @apply flex h-[30px] w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] font-medium;
   }
   .sidebar-link-on {
-    @apply flex min-h-10 items-center gap-2.5 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 transition-colors dark:bg-indigo-500/15 dark:text-indigo-300;
+    @apply bg-side-2 text-white shadow-[inset_2px_0_0_var(--brand-bright)];
   }
   .sidebar-link-off {
-    @apply flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 dark:text-slate-300 dark:hover:bg-slate-800;
+    @apply text-side-ink hover:bg-side-2;
+  }
+  .sidebar-count {
+    @apply ml-auto text-[11px] font-medium text-side-ink-2 tabular-nums;
+  }
+  .sidebar-me {
+    @apply mt-auto flex items-center gap-2.5 border-t border-[#222429] px-2 pt-2.5;
+  }
+  .avatar {
+    @apply grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[#2C2E33] text-[11px] font-semibold text-white;
   }
 
+  /* Phone: bottom tab bar + "More" sheet -------------------------------- */
   .bottom-nav {
-    @apply fixed inset-x-0 bottom-0 z-20 flex border-t border-slate-200 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-950/95;
+    @apply fixed inset-x-0 bottom-0 z-20 grid h-[58px] grid-cols-5 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)];
+  }
+  .bottom-nav-link-on,
+  .bottom-nav-link-off {
+    @apply flex flex-col items-center justify-center gap-[3px] text-[10.5px] font-medium;
   }
   .bottom-nav-link-on {
-    @apply flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400;
+    @apply text-ink;
   }
   .bottom-nav-link-off {
-    @apply flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium text-slate-500 transition-colors dark:text-slate-400;
+    @apply text-ink-3;
+  }
+  .sheet-link-on,
+  .sheet-link-off {
+    @apply flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] font-medium;
+  }
+  .sheet-link-on {
+    @apply bg-panel-2 text-ink shadow-[inset_2px_0_0_var(--brand-bright)];
+  }
+  .sheet-link-off {
+    @apply text-ink-2 hover:bg-panel-2;
+  }
+  .sheet-group-title {
+    @apply px-2.5 pt-3 pb-1 text-[10.5px] font-semibold tracking-[0.07em] text-ink-3 uppercase;
   }
 
-  /* Overlay / dialog sheet (ConfirmDialog, the phone "More" sheet) --------- */
+  /* Overlays ------------------------------------------------------------ */
   .overlay-backdrop {
-    @apply fixed inset-0 z-30 bg-slate-950/40 backdrop-blur-[1px];
+    @apply fixed inset-0 z-30 bg-black/40;
   }
   .sheet-panel {
-    @apply fixed inset-x-0 bottom-0 z-40 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t border-slate-200 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl dark:border-slate-800 dark:bg-slate-900;
+    @apply fixed inset-x-0 bottom-0 z-40 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t border-line bg-panel p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl;
   }
   .dialog-panel {
-    @apply fixed top-1/2 left-1/2 z-40 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900;
+    @apply fixed top-1/2 left-1/2 z-40 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-panel border border-line bg-panel p-5 shadow-xl;
+  }
+  /* ⌘K jump palette */
+  .palette {
+    @apply fixed top-[12vh] left-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-panel border border-line bg-panel shadow-2xl;
+  }
+  .palette-input {
+    @apply h-12 w-full border-b border-line-2 bg-transparent px-4 text-[14px] text-ink placeholder:text-ink-3 focus:outline-none;
+  }
+  .palette-item {
+    @apply flex h-9 w-full items-center gap-2.5 px-4 text-left text-[13px] text-ink-2;
+  }
+  .palette-item-on {
+    @apply flex h-9 w-full items-center gap-2.5 bg-panel-2 px-4 text-left text-[13px] text-ink shadow-[inset_2px_0_0_var(--brand-bright)];
   }
 
-  /* Toolbar (search + filters atop a list) --------------------------------- */
+  /* Toolbar (search + filters atop a list) ----------------------------- */
   .toolbar {
-    @apply mb-4 flex flex-wrap items-center gap-2;
+    @apply mb-3 flex flex-wrap items-center gap-2;
+  }
+  .search-field {
+    @apply flex h-8 min-w-0 flex-1 items-center gap-2 rounded-ctl border border-control-line bg-panel px-2.5 text-ink-3 sm:max-w-[300px] sm:min-w-[240px] focus-within:border-ink;
+  }
+  .search-field input {
+    @apply h-full min-w-0 flex-1 bg-transparent text-[13px] text-ink placeholder:text-ink-3 focus:outline-none;
   }
 
-  /* Row overflow menu ("⋯") ------------------------------------------------- */
+  /* Row overflow menu ("⋯") -------------------------------------------- */
   .overflow-menu-trigger {
-    @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 dark:text-slate-400 dark:hover:bg-slate-800;
+    @apply grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-panel-2 hover:text-ink;
   }
   .overflow-menu-panel {
-    @apply absolute right-0 z-20 mt-1 min-w-40 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-800 dark:bg-slate-900;
+    @apply absolute right-0 z-20 mt-1 min-w-44 overflow-hidden rounded-ctl border border-line bg-panel py-1 shadow-lg;
   }
   .overflow-menu-item {
-    @apply flex w-full min-h-10 items-center gap-2 px-3 py-2 text-left text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:pointer-events-none disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800;
+    @apply flex h-8 w-full items-center gap-2 px-3 text-left text-[13px] text-ink hover:bg-panel-2 disabled:pointer-events-none disabled:opacity-40;
   }
   .overflow-menu-item-danger {
-    @apply flex w-full min-h-10 items-center gap-2 px-3 py-2 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:pointer-events-none disabled:opacity-40 dark:text-red-400 dark:hover:bg-red-950;
+    @apply flex h-8 w-full items-center gap-2 px-3 text-left text-[13px] text-bad-ink hover:bg-bad-soft disabled:pointer-events-none disabled:opacity-40;
   }
 
-  /* DataList: cards-on-phone, table-on-desktop ----------------------------- */
+  /* Bulk-action bar (appears when rows are selected) -------------------- */
+  .bulk-bar {
+    @apply mb-3 flex flex-wrap items-center gap-2 rounded-panel border border-line bg-panel px-3 py-2;
+  }
+
+  /* DataList: cards on phone, table on desktop -------------------------- */
   .data-card {
-    @apply flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm shadow-slate-900/5 dark:border-slate-800 dark:bg-slate-900 dark:shadow-none;
+    @apply flex flex-col gap-2 rounded-panel border border-line bg-panel p-3;
   }
   .data-card-row {
-    @apply flex items-baseline justify-between gap-3 text-sm;
+    @apply flex items-baseline justify-between gap-3 text-[13px];
+  }
+
+  /* Home --------------------------------------------------------------- */
+  .kpis {
+    @apply grid grid-cols-2 overflow-hidden rounded-panel border border-line bg-panel lg:grid-cols-4;
+  }
+  .kpi {
+    @apply border-t border-l border-line-2 px-[18px] py-4;
+  }
+  .kpi-label {
+    @apply text-[12px] font-medium text-ink-2;
+  }
+  .kpi-value {
+    @apply mt-1.5 text-[26px] font-semibold tracking-[-0.02em] text-ink tabular-nums;
+  }
+  .kpi-detail {
+    @apply mt-0.5 text-[12px] text-ink-3;
+  }
+  .att-row {
+    @apply flex min-h-[52px] items-center gap-3 border-b border-line-2 px-4 py-2 last:border-b-0;
+  }
+  .att-icon {
+    @apply grid h-[30px] w-[30px] shrink-0 place-items-center rounded-ctl;
+  }
+
+  /* Sell --------------------------------------------------------------- */
+  .scan-bar {
+    @apply flex h-[52px] items-center gap-3 rounded-panel border-2 border-ink bg-panel px-4 text-[15px];
+  }
+  .scan-bar input {
+    @apply h-full min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-ink-3 focus:outline-none;
+  }
+  .scan-bar kbd,
+  .kbd {
+    @apply rounded border border-line px-1.5 py-0.5 font-mono text-[11px] text-ink-2;
+  }
+  .tile {
+    @apply relative flex min-h-[104px] flex-col gap-0.5 rounded-panel border border-line bg-panel px-3 pt-3 pb-2.5 text-left hover:border-ink-3;
+  }
+  .tile-no {
+    @apply font-mono text-[11px] text-ink-3;
+  }
+  .tile-name {
+    @apply mt-0.5 text-[13px] leading-[1.3] font-semibold text-ink;
+  }
+  .tile-sub {
+    @apply text-[12px] text-ink-3;
+  }
+  .tile-foot {
+    @apply mt-auto flex items-baseline justify-between gap-2 pt-2;
+  }
+  .tile-price {
+    @apply text-[15px] font-semibold text-ink tabular-nums;
+  }
+  .tile-stock {
+    @apply text-[11.5px] text-ink-3;
+  }
+  .tile-stock-low {
+    @apply text-[11.5px] font-semibold text-bad-ink;
+  }
+  .cart-line {
+    @apply grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 border-b border-line-2 px-[18px] py-3;
+  }
+  .qty-stepper {
+    @apply inline-flex h-[22px] items-center rounded-md border border-line;
+  }
+  .qty-stepper button {
+    @apply w-[22px] text-center text-ink-2 hover:text-ink;
+  }
+  .qty-stepper b {
+    @apply min-w-[18px] text-center text-[12px] font-semibold tabular-nums;
+  }
+  .charge-btn {
+    @apply flex h-14 w-full items-center justify-center gap-2.5 rounded-panel bg-brand text-[17px] font-semibold tracking-[-0.01em] text-white hover:brightness-110 disabled:opacity-40;
+  }
+  .pay-option {
+    @apply grid h-9 place-items-center rounded-ctl border border-line bg-panel text-[13px] font-medium text-ink;
+  }
+  .pay-option-on {
+    @apply grid h-9 place-items-center rounded-ctl border-2 border-ink bg-panel text-[13px] font-semibold text-ink;
   }
 }
 
 /* ---------------------------------------------------------------------------
  * Receipt printing (POS) — isolates .receipt-print as the only thing that
  * prints, so hitting print doesn't also print the nav bar, cart, and the
- * rest of the app shell around it. Plain @media print, not a Tailwind
- * layer — nothing here needs to compose with a utility class.
+ * rest of the app shell around it.
  * ------------------------------------------------------------------------ */
 @media print {
   body * {
@@ -296,4 +650,12 @@
     left: 0;
     width: 100%;
   }
+}
+
+/* Top-bar slot: a page's own PageHeader replaces the shell's default title. */
+.topbar-slot:empty {
+  display: none;
+}
+.topbar-slot:not(:empty) ~ .topbar-default {
+  display: none;
 }

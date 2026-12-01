@@ -45,7 +45,7 @@ export default function Receipt({
   closeLabel?: string
 }) {
   return (
-    <div className="mx-auto max-w-lg p-4 sm:p-6">
+    <div className="mx-auto w-full max-w-lg px-4 pt-3.5 pb-24 sm:px-6 sm:pt-5">
       <div className="mb-4 flex gap-2 print:hidden">
         <button onClick={() => window.print()} className="btn-primary flex-1">
           Print receipt
@@ -55,13 +55,13 @@ export default function Receipt({
         </button>
       </div>
 
-      <div className="receipt-print card p-6">
-        <h2 className="page-title mb-1 text-center">MobiSource</h2>
-        <p className="text-muted mb-4 text-center text-sm">
+      <div className="receipt-print panel p-6">
+        <h2 className="mb-1 text-center text-[20px] font-bold tracking-[-0.02em]">MobiSource</h2>
+        <p className="mb-4 text-center text-[12.5px] text-ink-3">
           {formatDate(receipt.confirmedAt)} at {formatTime(receipt.confirmedAt)} · Order {receipt.orderId}
         </p>
 
-        <div className="table-wrap mb-4">
+        <div className="mb-4 overflow-x-auto">
           <table className="table-base">
             <thead>
               <tr>
@@ -77,12 +77,12 @@ export default function Receipt({
                   <tr key={`${line.skuCode}-${i}`}>
                     <td>
                       <div>{line.label}</div>
-                      <div className="text-muted font-mono text-xs">{line.skuCode}</div>
+                      <div className="mono text-ink-3">{line.skuCode}</div>
                     </td>
                     <td>{line.qty}</td>
-                    <td className="num-md">
+                    <td className="text-right font-semibold tabular-nums">
                       {discounted && (
-                        <div className="text-muted text-xs line-through">
+                        <div className="text-[12px] font-normal text-ink-3 line-through">
                           {formatMoney((line.listUnitPrice * line.qty) as Cents)}
                         </div>
                       )}
@@ -96,14 +96,14 @@ export default function Receipt({
         </div>
 
         {receipt.discounts && (
-          <div className="mb-4 flex flex-col gap-1 text-sm">
+          <div className="mb-4 flex flex-col gap-1 text-[12.5px]">
             {receipt.discounts.lineOverrides.map((o, i) => (
-              <p key={i} className="text-muted">
+              <p key={i} className="text-ink-3">
                 {o.skuCode}: {formatMoney(o.listUnitPrice)} → {formatMoney(o.overriddenUnitPrice)} — {o.reason}
               </p>
             ))}
             {receipt.discounts.sale && (
-              <p className="text-muted">
+              <p className="text-ink-3">
                 Sale discount: {formatMoney(receipt.discounts.sale.amountCents)}
                 {receipt.discounts.sale.type === 'percent' ? ` (${receipt.discounts.sale.value}%)` : ''} —{' '}
                 {receipt.discounts.sale.reason}
@@ -112,42 +112,42 @@ export default function Receipt({
           </div>
         )}
 
-        <div className="flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+        <div className="flex flex-col gap-1.5 border-t border-line pt-3">
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Subtotal:</span>
+            <span className="text-ink-2">Subtotal:</span>
             <Money amount={receipt.subtotal} size="md" />
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">
+            <span className="text-ink-2">
               {receipt.taxRateBps > 0 ? `HST (${receipt.taxRateBps / 100}%):` : 'Tax:'}
             </span>
             <Money amount={receipt.tax} size="md" />
           </div>
-          <div className="flex items-center justify-between border-t border-slate-200 pt-2 dark:border-slate-800">
-            <span className="section-title">Total:</span>
+          <div className="flex items-center justify-between border-t border-dashed border-line pt-2.5">
+            <span className="font-semibold">Total</span>
             <Money amount={receipt.total} size="hero" />
           </div>
           {receipt.payments.length === 0 ? (
             <div className="flex items-center justify-between">
-              <span className="text-muted text-sm">Paid by:</span>
+              <span className="text-ink-2">Paid by:</span>
               <span>On account</span>
             </div>
           ) : (
             receipt.payments.map((p, i) => (
               <div key={i} className="flex items-center justify-between">
-                <span className="text-muted text-sm">{PAYMENT_LABEL[p.method]}:</span>
+                <span className="text-ink-2">{PAYMENT_LABEL[p.method]}:</span>
                 <Money amount={p.amount} size="md" />
               </div>
             ))
           )}
           {receipt.cashChange != null && (
             <div className="flex items-center justify-between">
-              <span className="text-muted text-sm">Change:</span>
+              <span className="text-ink-2">Change:</span>
               <Money amount={receipt.cashChange} size="md" />
             </div>
           )}
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Buyer:</span>
+            <span className="text-ink-2">Buyer:</span>
             <span>{receipt.buyerName}</span>
           </div>
         </div>

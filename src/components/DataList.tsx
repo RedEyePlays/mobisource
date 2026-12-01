@@ -13,6 +13,12 @@ export interface DataListColumn<T> {
   cardSubtitle?: boolean
   /** Desktop-table-only — omitted from the phone card body (still fine to also be cardTitle/cardSubtitle). */
   hideOnCard?: boolean
+  /** Right-align (money, counts). Defaults on for a `num-*` className. */
+  align?: 'right'
+}
+
+function isRight<T>(col: DataListColumn<T>) {
+  return col.align === 'right' || /\bnum-/.test(col.className ?? '')
 }
 
 /**
@@ -28,6 +34,7 @@ export default function DataList<T>({
   loading = false,
   emptyMessage = 'Nothing here yet.',
   emptyAction,
+  footer,
 }: {
   items: T[]
   getRowKey: (row: T) => string
@@ -37,6 +44,8 @@ export default function DataList<T>({
   loading?: boolean
   emptyMessage?: string
   emptyAction?: ReactNode
+  /** Under the table, inside its panel — a count and pagination, typically. */
+  footer?: ReactNode
 }) {
   if (loading) {
     return (
@@ -71,7 +80,7 @@ export default function DataList<T>({
               {actions && <div className="shrink-0">{actions(row)}</div>}
             </div>
             {cardBodyColumns.length > 0 && (
-              <div className="flex flex-col gap-1 border-t border-slate-100 pt-2 dark:border-slate-800/80">
+              <div className="flex flex-col gap-1 border-t border-line-2 pt-2">
                 {cardBodyColumns.map((col) => (
                   <div key={col.key} className="data-card-row">
                     <span className="text-muted">{col.header}</span>
@@ -84,6 +93,8 @@ export default function DataList<T>({
         ))}
       </div>
 
+      {footer && <div className="table-foot rounded-panel border border-line bg-panel sm:hidden">{footer}</div>}
+
       {/* Desktop: a normal table. */}
       <div className="hidden sm:block">
         <div className="table-wrap">
@@ -91,7 +102,9 @@ export default function DataList<T>({
             <thead>
               <tr>
                 {columns.map((col) => (
-                  <th key={col.key}>{col.header}</th>
+                  <th key={col.key} className={isRight(col) ? 'r' : undefined}>
+                    {col.header}
+                  </th>
                 ))}
                 {actions && <th></th>}
               </tr>
@@ -100,15 +113,16 @@ export default function DataList<T>({
               {items.map((row) => (
                 <tr key={getRowKey(row)}>
                   {columns.map((col) => (
-                    <td key={col.key} className={col.className}>
+                    <td key={col.key} className={`${col.className ?? ''} ${isRight(col) ? 'r' : ''}`.trim() || undefined}>
                       {col.cell(row)}
                     </td>
                   ))}
-                  {actions && <td className="text-right">{actions(row)}</td>}
+                  {actions && <td className="r w-px whitespace-nowrap">{actions(row)}</td>}
                 </tr>
               ))}
             </tbody>
           </table>
+          {footer && <div className="table-foot">{footer}</div>}
         </div>
       </div>
     </>

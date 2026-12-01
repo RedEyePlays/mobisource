@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { collection, getDocs, orderBy, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -57,7 +58,7 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
   }
 
   return (
-    <div className="p-4 sm:p-6">
+    <div className="page">
       <PageHeader
         title="Phone batches"
         action={
@@ -87,9 +88,9 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
           }
         />
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="table-wrap divide-y divide-line-2">
           {batches.map((batch) => (
-            <div key={batch.batchId} className="card p-3">
+            <div key={batch.batchId} className="px-4 py-2.5">
               <button
                 onClick={() => toggleExpand(batch.batchId)}
                 className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
@@ -98,7 +99,7 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
                   <div className="truncate font-medium">
                     {formatDate(batch.purchaseDate.toDate())} · {batch.supplierName}
                   </div>
-                  <div className="text-muted text-sm">
+                  <div className="text-muted text-[13px]">
                     {batch.phoneCount} {batch.phoneCount === 1 ? 'phone' : 'phones'}
                     {batch.currency === 'USD' &&
                       costsByBatchId[batch.batchId] &&
@@ -109,7 +110,7 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
               </button>
 
               {expandedBatchId === batch.batchId && (
-                <div className="mt-3 flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+                <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
                   {loadingPhones && !phonesByBatch[batch.batchId] ? (
                     <div className="loading-state">
                       <span className="spinner" />
@@ -120,7 +121,7 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
                       <div key={donor.id} className="data-card-row">
                         <span className="min-w-0 truncate">
                           {modelLabel(donor.model)}
-                          <span className="text-muted ml-2 text-xs">
+                          <span className="text-muted ml-2 text-[12px]">
                             {donor.imei || donor.imeiBlankReason} · Grade {donor.condition}
                           </span>
                         </span>

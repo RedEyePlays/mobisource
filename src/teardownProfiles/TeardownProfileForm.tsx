@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { collection, getDocs, orderBy, query } from 'firebase/firestore'
@@ -105,7 +106,7 @@ export default function TeardownProfileForm({
   }
 
   return (
-    <div className="p-4 sm:p-6 md:mx-auto md:max-w-2xl">
+    <div className="page-form">
       <PageHeader
         title={isEdit ? `Edit ${modelLabel(profile!.model)} (${profile!.donorGrade})` : 'New teardown profile'}
         subtitle={isEdit ? profile!.profileId : undefined}
@@ -155,7 +156,7 @@ export default function TeardownProfileForm({
           </label>
 
           {isEdit && (
-            <p className="text-muted text-sm sm:col-span-2">
+            <p className="text-muted text-[13px] sm:col-span-2">
               Model and donor grade are locked — create a new profile to change them.
             </p>
           )}
@@ -165,7 +166,7 @@ export default function TeardownProfileForm({
           <p className="section-title">Expected parts</p>
           {parts.map((part) => (
             <div key={part.key} className="flex items-end gap-2">
-              <label className="field flex-1 text-sm">
+              <label className="field flex-1 text-[13px]">
                 SKU code
                 <input
                   value={part.skuCode}
@@ -182,18 +183,18 @@ export default function TeardownProfileForm({
               )}
             </div>
           ))}
-          <button type="button" onClick={addPart} className="btn-secondary text-left text-slate-700 dark:text-slate-200">
+          <button type="button" onClick={addPart} className="btn-secondary text-left text-ink">
             + Add part
           </button>
         </div>
 
         {error && <p className="banner-danger">{error}</p>}
 
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <button type="submit" disabled={submitting} className="btn-primary sm:flex-1">
+        <div className="form-actions">
+          <button type="submit" disabled={submitting} className="btn-primary">
             Save
           </button>
-          <button type="button" onClick={onDone} className="btn-secondary sm:flex-1">
+          <button type="button" onClick={onDone} className="btn-secondary">
             Cancel
           </button>
         </div>

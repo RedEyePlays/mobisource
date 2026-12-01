@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useMemo, useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -46,44 +47,50 @@ export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => 
   }, [donors, search])
 
   return (
-    <div className="mx-auto max-w-lg p-4">
-      <PageHeader title="Tear down a donor" />
+    <div className="page flex max-w-3xl flex-col gap-4">
+      <PageHeader title="Tear down a donor" subtitle={loading ? undefined : `${filtered.length} intact`} />
 
       <input
-        type="text"
+        type="search"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="Search by IMEI or model"
+        aria-label="Search by IMEI or model"
         autoFocus
-        className="input mb-4 py-4 text-lg"
+        className="input"
       />
 
       {loading ? (
-        <div className="loading-state text-lg">
+        <div className="loading-state">
           <span className="spinner" />
           Loading…
         </div>
       ) : filtered.length === 0 ? (
-        <p className="text-muted text-lg">
+        <p className="text-muted text-[13px]">
           {donors.length === 0 ? 'No intact donors to tear down.' : 'No donors match that search.'}
         </p>
       ) : (
-        <div className="flex flex-col gap-3">
+        <ul className="table-wrap divide-y divide-line-2">
           {filtered.map((donor) => (
-            <button
-              key={donor.id}
-              onClick={() => onSelect(donor)}
-              className="card active:bg-slate-100 dark:active:bg-slate-800 w-full px-4 py-4 text-left"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-lg font-semibold">{modelLabel(donor.model)}</span>
-                {showCost && <Money amount={costsByDonorId[donor.id]?.purchaseCost ?? (0 as Cents)} size="lg" />}
-              </div>
-              <div className="text-muted mt-1">{donor.imei || `IMEI blank — ${donor.imeiBlankReason}`}</div>
-              <div className="text-muted">Condition {donor.condition}</div>
-            </button>
+            <li key={donor.id}>
+              <button
+                onClick={() => onSelect(donor)}
+                className="flex min-h-10 w-full items-center gap-3 px-4 py-2 text-left text-[13px] hover:bg-panel-2 focus-visible:bg-panel-2"
+              >
+                <span className="grade" aria-label={`Condition ${donor.condition}`}>
+                  {donor.condition}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-ink">{modelLabel(donor.model)}</span>
+                  <span className={donor.imei ? 'mono block truncate text-ink-3' : 'block truncate text-ink-3'}>
+                    {donor.imei || `IMEI blank — ${donor.imeiBlankReason}`}
+                  </span>
+                </span>
+                {showCost && <Money amount={costsByDonorId[donor.id]?.purchaseCost ?? (0 as Cents)} size="md" />}
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   )

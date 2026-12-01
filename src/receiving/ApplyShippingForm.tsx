@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
@@ -71,7 +72,7 @@ export default function ApplyShippingForm({
 
   if (result) {
     return (
-      <div className="mx-auto max-w-lg p-4 sm:p-6">
+      <div className="page-form">
         <PageHeader title="Shipping applied" />
         <p>
           {receipt.supplier} / {receipt.invoiceRef} landed costs updated.
@@ -102,7 +103,7 @@ export default function ApplyShippingForm({
         const override = overrides[line.skuCode]
         return (
           <div className="flex flex-col gap-1">
-            <label className="flex items-center gap-2 text-sm">
+            <label className="flex items-center gap-2 text-[13px]">
               <input
                 type="checkbox"
                 checked={override.oversized}
@@ -116,7 +117,7 @@ export default function ApplyShippingForm({
                 <select
                   value={override.currency}
                   onChange={(e) => updateOverride(line.skuCode, { currency: e.target.value as PurchaseCurrency })}
-                  className="select w-auto min-h-9 py-1 text-sm"
+                  className="select w-auto"
                 >
                   {CURRENCIES.map((c) => (
                     <option key={c} value={c}>
@@ -130,7 +131,7 @@ export default function ApplyShippingForm({
                   type="number"
                   min="0"
                   step="0.01"
-                  className="input min-h-9 w-24 py-1 text-sm"
+                  className="input w-24"
                   required={override.oversized}
                 />
               </div>
@@ -142,7 +143,7 @@ export default function ApplyShippingForm({
   ]
 
   return (
-    <div className="mx-auto max-w-2xl p-4 sm:p-6">
+    <div className="page-form">
       <button onClick={onBack} className="text-muted mb-2">
         ← Back to pending receipts
       </button>
@@ -169,7 +170,7 @@ export default function ApplyShippingForm({
             step="0.01"
             min="0"
             placeholder="Total shipping"
-            className="input flex-1"
+            className="input sm:flex-1"
             required
           />
         </div>
