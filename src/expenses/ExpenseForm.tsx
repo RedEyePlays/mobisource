@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
@@ -41,7 +42,7 @@ export default function ExpenseForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="mx-auto max-w-md p-4 sm:p-6">
+    <div className="page-form">
       <PageHeader title="Record an expense" />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <label className="field">
@@ -88,11 +89,11 @@ export default function ExpenseForm({ onDone }: { onDone: () => void }) {
 
         {error && <p className="banner-danger">{error}</p>}
 
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <button type="submit" disabled={submitting} className="btn-primary sm:flex-1">
+        <div className="form-actions">
+          <button type="submit" disabled={submitting} className="btn-primary">
             Save
           </button>
-          <button type="button" onClick={onDone} className="btn-secondary sm:flex-1">
+          <button type="button" onClick={onDone} className="btn-secondary">
             Cancel
           </button>
         </div>

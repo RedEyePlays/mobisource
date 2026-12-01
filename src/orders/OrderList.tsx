@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { Fragment, useEffect, useState } from 'react'
 import { collection, doc, getDoc, getDocs, orderBy, query } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
@@ -197,7 +198,7 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
   }
 
   return (
-    <div className="p-4 sm:p-6">
+    <div className="page">
       <PageHeader
         title="Sales orders"
         action={
@@ -241,8 +242,8 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
               <div key={order.orderId} className="data-card">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate text-base font-semibold">{buyerName(order.buyerId)}</p>
-                    <p className="text-muted truncate text-sm">{orderLabel(order.orderId)}</p>
+                    <p className="truncate text-[13px] font-semibold">{buyerName(order.buyerId)}</p>
+                    <p className="text-muted truncate text-[13px]">{orderLabel(order.orderId)}</p>
                   </div>
                   <SalesOrderStatusBadge status={order.status} />
                 </div>
@@ -350,9 +351,9 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                   <th>Status</th>
                   <th>Age</th>
                   <th>Payment</th>
-                  <th>Tax</th>
-                  <th>Total</th>
-                  {showCost && <th>Margin</th>}
+                  <th className="text-right">Tax</th>
+                  <th className="text-right">Total</th>
+                  {showCost && <th className="text-right">Margin</th>}
                   <th></th>
                 </tr>
               </thead>
@@ -360,12 +361,12 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                 {orders.map((order) => (
                   <Fragment key={order.orderId}>
                     <tr>
-                      <td className="text-muted font-mono text-sm">{orderLabel(order.orderId)}</td>
+                      <td className="mono text-ink-2">{orderLabel(order.orderId)}</td>
                       <td>{buyerName(order.buyerId)}</td>
                       <td>
                         {order.currency ?? 'CAD'}
                         {order.currency === 'USD' && order.fxRate != null && (
-                          <span className="text-muted text-sm"> @{order.fxRate}</span>
+                          <span className="text-muted text-[13px]"> @{order.fxRate}</span>
                         )}
                       </td>
                       <td>
@@ -381,20 +382,20 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                         )}
                       </td>
                       <td>{order.paymentMethod ?? '—'}</td>
-                      <td>
+                      <td className="text-right">
                         <Money amount={order.tax} size="md" />
                       </td>
-                      <td>
+                      <td className="text-right">
                         <Money amount={order.total} size="md" />
                       </td>
                       {showCost && (
-                        <td>
+                        <td className="text-right">
                           {margin(order, lineCostsByOrderId[order.orderId]) != null && (
                               <Money amount={margin(order, lineCostsByOrderId[order.orderId])!} size="md" />
                             )}
                         </td>
                       )}
-                      <td>
+                      <td className="text-right">
                         {order.status === 'quoted' && (
                           <button
                             type="button"
@@ -407,13 +408,11 @@ export default function OrderList({ onCreate, onReturn }: { onCreate: () => void
                         )}
                         {order.status !== 'quoted' && order.status !== 'cancelled' && (
                           <div className="flex items-center justify-end gap-1">
-                            {canCreateOrReturn && (
-                              <button type="button" onClick={() => onReturn(order)} className="btn-secondary btn-sm">
-                                Process return
-                              </button>
-                            )}
                             <OverflowMenu
                               items={[
+                                ...(canCreateOrReturn
+                                  ? [{ label: 'Process return', onSelect: () => onReturn(order) }]
+                                  : []),
                                 {
                                   label: downloadingId === order.orderId ? 'Downloading…' : 'Download invoice',
                                   onSelect: () => void handleDownloadInvoice(order.orderId),
@@ -500,9 +499,9 @@ function OrderCostsPanel({
   return (
     <div className="card m-2 flex flex-col gap-3 p-3">
       {costs.length === 0 ? (
-        <p className="text-muted text-sm">No costs recorded yet.</p>
+        <p className="text-muted text-[13px]">No costs recorded yet.</p>
       ) : (
-        <ul className="flex flex-col gap-1 text-sm">
+        <ul className="flex flex-col gap-1 text-[13px]">
           {costs.map((cost) => (
             <li key={cost.costId} className="flex justify-between gap-4">
               <span>

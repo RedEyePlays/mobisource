@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useMemo, useState } from 'react'
 import { bulkMarginBySku, marginBySku } from './aggregations'
 import type { SalesOrderForBulkMargin } from './aggregations'
@@ -57,7 +58,7 @@ export default function MarginReport({
       key: 'skuCode',
       header: 'SKU code',
       cardSubtitle: true,
-      cell: (row) => <span className="font-mono text-xs">{row.skuCode}</span>,
+      cell: (row) => <span className="font-mono text-[12px]">{row.skuCode}</span>,
     },
     { key: 'kind', header: 'Kind', cell: (row) => (row.kind === 'accessory' ? 'Accessory' : 'Part') },
     { key: 'sold', header: 'Sold', cell: (row) => row.soldCount },
@@ -94,7 +95,7 @@ export default function MarginReport({
         <select
           value={kindFilter}
           onChange={(e) => setKindFilter(e.target.value as SkuKind | 'all')}
-          className="select min-h-9 w-auto py-1 text-sm"
+          className="select w-auto"
         >
           <option value="all">All kinds</option>
           <option value="part">Parts</option>

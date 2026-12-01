@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore'
@@ -165,10 +166,11 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="mx-auto max-w-2xl p-4 sm:p-6">
+    <div className="page-form">
       <PageHeader title="Receive a shipment" />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 md:grid md:grid-cols-3">
+        <div className="form-panel form-grid">
+          <h3 className="panel-title sm:col-span-2">Shipment</h3>
           <label className="field">
             Supplier
             <input value={supplier} onChange={(e) => setSupplier(e.target.value)} className="input" required />
@@ -189,16 +191,28 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
               required
             />
           </label>
+          <label className="field">
+            HST paid on this shipment (CAD, if any)
+            <input
+              value={hstPaid}
+              onChange={(e) => setHstPaid(e.target.value)}
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="0.00"
+              className="input"
+            />
+          </label>
         </div>
 
-        <div className="card p-3">
-          <p className="section-title mb-2">Shipping</p>
+        <div className="form-panel">
+          <h3 className="panel-title mb-3">Shipping</h3>
           <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:gap-4">
-            <label className="flex items-center gap-2">
+            <label className="flex items-center gap-2 text-[13px]">
               <input type="radio" checked={shippingKnown} onChange={() => setShippingKnown(true)} className="checkbox" />
               Known now
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex items-center gap-2 text-[13px]">
               <input type="radio" checked={!shippingKnown} onChange={() => setShippingKnown(false)} className="checkbox" />
               Pending — apply it later
             </label>
@@ -223,32 +237,20 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
                 step="0.01"
                 min="0"
                 placeholder="Total shipping"
-                className="input flex-1"
+                className="input sm:flex-1"
                 required
               />
             </div>
           )}
         </div>
 
-        <label className="field">
-          HST paid on this shipment (CAD, if any)
-          <input
-            value={hstPaid}
-            onChange={(e) => setHstPaid(e.target.value)}
-            type="number"
-            step="0.01"
-            min="0"
-            placeholder="0.00"
-            className="input"
-          />
-        </label>
 
         <div className="flex flex-col gap-3">
-          <p className="section-title">Lines</p>
+          <h3 className="panel-title">Lines</h3>
           {lines.map((line) => (
-            <div key={line.key} className="card p-3">
+            <div key={line.key} className="form-panel">
               <div className="flex flex-col gap-2 sm:grid sm:grid-cols-4">
-                <label className="field text-sm">
+                <label className="field text-[13px]">
                   Supplier SKU
                   <input
                     value={line.supplierSku}
@@ -258,7 +260,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
                     required
                   />
                 </label>
-                <label className="field text-sm">
+                <label className="field text-[13px]">
                   Qty
                   <input
                     value={line.qty}
@@ -270,7 +272,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
                     required
                   />
                 </label>
-                <label className="field text-sm">
+                <label className="field text-[13px]">
                   Unit cost (USD)
                   <input
                     value={line.unitCostUSD}
@@ -292,18 +294,18 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
               </div>
 
               {line.resolution === 'resolved' && (
-                <p className="mt-2 font-mono text-sm text-ok-ink">Resolved: {line.skuCode}</p>
+                <p className="mt-2 font-mono text-[13px] text-ok-ink">Resolved: {line.skuCode}</p>
               )}
               {line.resolution === 'not-found' && (
                 <div className="mt-2">
-                  <p className="mb-1 text-sm text-warn-ink">
+                  <p className="mb-1 text-[13px] text-warn-ink">
                     No mapping for this supplier code yet — pick the SKU it maps to:
                   </p>
                   <input
                     value={line.skuPickerQuery}
                     onChange={(e) => updateLine(line.key, { skuPickerQuery: e.target.value })}
                     placeholder="Search SKUs"
-                    className="input mb-1 min-h-9 py-1 text-sm"
+                    className="input mb-1"
                   />
                   <div className="flex max-h-40 flex-col gap-1 overflow-y-auto">
                     {(activeSkus ?? [])
@@ -316,7 +318,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
                           type="button"
                           key={s.skuCode}
                           onClick={() => updateLine(line.key, { skuCode: s.skuCode, resolution: 'resolved' })}
-                          className="card active:bg-panel-2 px-2 py-1.5 text-left font-mono text-sm"
+                          className="card active:bg-panel-2 px-2 py-1.5 text-left font-mono text-[13px]"
                         >
                           {s.skuCode}
                         </button>
@@ -325,7 +327,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
                 </div>
               )}
 
-              <label className="mt-2 flex items-center gap-2 text-sm">
+              <label className="mt-2 flex items-center gap-2 text-[13px]">
                 <input
                   type="checkbox"
                   checked={line.oversized}
@@ -339,7 +341,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
                   <select
                     value={line.overrideCurrency}
                     onChange={(e) => updateLine(line.key, { overrideCurrency: e.target.value as PurchaseCurrency })}
-                    className="select w-auto min-h-9 py-1 text-sm"
+                    className="select w-auto"
                   >
                     {CURRENCIES.map((c) => (
                       <option key={c} value={c}>
@@ -354,7 +356,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
                     min="0"
                     step="0.01"
                     placeholder="Per-unit shipping"
-                    className="input min-h-9 flex-1 py-1 text-sm"
+                    className="input flex-1"
                     required={line.oversized}
                   />
                 </div>
@@ -378,7 +380,7 @@ export default function BulkReceiveForm({ onDone }: { onDone: () => void }) {
         )}
 
         {!printWarning && (
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="form-actions">
             <button type="submit" disabled={submitting} className="btn-primary">
               {submitting ? 'Receiving…' : 'Receive shipment'}
             </button>

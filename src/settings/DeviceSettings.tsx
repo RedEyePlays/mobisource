@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import { getPrinterSettings, setPrinterSettings } from '../printing/printerSettings'
 import { printHarvestedLabel } from '../printing/printClient'
@@ -34,18 +35,19 @@ export default function DeviceSettings() {
   }
 
   return (
-    <div className="mx-auto max-w-lg p-4 sm:p-6">
-      <p className="text-muted mb-4 text-sm">
+    <div className="page-form">
+      <p className="text-muted text-[13px]">
         This bench's own print setup — stored on this device only, not shared with other registers.
       </p>
 
-      {saved && <p className="banner-success mb-4">Saved on this device.</p>}
-      {testResult === 'ok' && <p className="banner-success mb-4">Test label sent.</p>}
-      {testResult === 'error' && <p className="banner-danger mb-4">{testError}</p>}
+      {saved && <p className="banner-success">Saved on this device.</p>}
+      {testResult === 'ok' && <p className="banner-success">Test label sent.</p>}
+      {testResult === 'error' && <p className="banner-danger">{testError}</p>}
 
-      <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Print service URL</span>
+      <div className="form-panel form-grid">
+        <h3 className="panel-title sm:col-span-2">Label printer</h3>
+        <label className="field">
+          <span>Print service URL</span>
           <input
             className="input"
             placeholder="http://localhost:9100"
@@ -53,8 +55,8 @@ export default function DeviceSettings() {
             onChange={(e) => setSettings({ ...settings, serviceUrl: e.target.value || null })}
           />
         </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Label DPI</span>
+        <label className="field">
+          <span>Label DPI</span>
           <select
             className="select"
             value={settings.dpi}
@@ -65,12 +67,14 @@ export default function DeviceSettings() {
           </select>
         </label>
 
-        <button onClick={handleSave} className="btn-primary btn-block mt-2">
+        <div className="form-actions sm:col-span-2">
+        <button onClick={handleSave} className="btn-primary">
           Save
         </button>
-        <button onClick={() => void handleTestPrint()} disabled={testing} className="btn-secondary btn-block">
+        <button onClick={() => void handleTestPrint()} disabled={testing} className="btn-secondary">
           {testing ? 'Printing…' : 'Test print'}
         </button>
+        </div>
       </div>
     </div>
   )

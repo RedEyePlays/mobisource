@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -36,7 +37,7 @@ export default function PendingReceiptsList({ onSelect }: { onSelect: (receipt: 
   ]
 
   return (
-    <div className="mx-auto max-w-2xl p-4 sm:p-6">
+    <div className="page-form">
       <PageHeader
         title="Shipping pending"
         action={

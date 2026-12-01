@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useMemo } from 'react'
 import { adjustmentsReport } from './aggregations'
 import DataList from '../components/DataList'
@@ -30,10 +31,10 @@ export default function AdjustmentsReport({ movements }: { movements: StockMovem
       key: 'skuCode',
       header: 'SKU code',
       cardSubtitle: true,
-      cell: (row) => <span className="font-mono text-xs">{row.skuCode}</span>,
+      cell: (row) => <span className="font-mono text-[12px]">{row.skuCode}</span>,
     },
-    { key: 'when', header: 'When', cell: (row) => <span className="text-muted text-sm">{row.at.toLocaleString()}</span> },
-    { key: 'item', header: 'Item', cell: (row) => <span className="font-mono text-sm">{row.itemId || '—'}</span> },
+    { key: 'when', header: 'When', cell: (row) => <span className="text-muted text-[13px]">{row.at.toLocaleString()}</span> },
+    { key: 'item', header: 'Item', cell: (row) => <span className="font-mono text-[13px]">{row.itemId || '—'}</span> },
     {
       key: 'qty',
       header: 'Qty change',

@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { sendPasswordResetEmail } from 'firebase/auth'
@@ -130,7 +131,7 @@ export default function UsersSettings() {
       cardSubtitle: true,
       cell: (u) =>
         u.uid === user?.uid ? (
-          <span className="text-muted text-sm" title="Nobody can change their own role.">
+          <span className="text-muted text-[13px]" title="Nobody can change their own role.">
             {u.role ?? '—'} (you)
           </span>
         ) : (
@@ -138,7 +139,7 @@ export default function UsersSettings() {
             value={u.role ?? 'staff'}
             disabled={busyUid === u.uid}
             onChange={(e) => void handleRoleChange(u.uid, e.target.value as Role)}
-            className="select min-h-9 py-1 text-sm"
+            className="select"
           >
             {ROLES.map((r) => (
               <option key={r} value={r}>
@@ -165,11 +166,11 @@ export default function UsersSettings() {
   ]
 
   return (
-    <div className="p-4 sm:p-6">
+    <div className="page">
       {error && <p className="banner-danger mb-4">{error}</p>}
 
-      <div className="card mb-4 flex flex-col gap-3 p-4">
-        <h3 className="section-title">Add a user</h3>
+      <div className="form-panel mb-4 flex flex-col gap-3">
+        <h3 className="panel-title">Add a user</h3>
         {addMessage && <p className="banner-success">{addMessage}</p>}
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
@@ -177,7 +178,7 @@ export default function UsersSettings() {
             placeholder="email@example.com"
             value={newEmail}
             onChange={(e) => setNewEmail(e.target.value)}
-            className="input flex-1"
+            className="input sm:flex-1"
           />
           <select value={newRole} onChange={(e) => setNewRole(e.target.value as Role)} className="select sm:w-auto">
             {ROLES.map((r) => (
@@ -194,9 +195,9 @@ export default function UsersSettings() {
 
       <DataList items={users} getRowKey={(u) => u.uid} columns={columns} loading={loading} emptyMessage="No users yet." />
 
-      <div className="card mt-4 flex flex-col gap-2 p-4">
-        <h3 className="section-title">Cost-data migration</h3>
-        <p className="text-muted text-sm">
+      <div className="form-panel mt-4 flex flex-col gap-2">
+        <h3 className="panel-title">Cost-data migration</h3>
+        <p className="text-muted text-[13px]">
           One-time maintenance: moves cost figures off a handful of older documents onto their own, restricted cost
           records. Safe to run more than once — it only ever acts on documents that still need it.
         </p>
@@ -204,7 +205,7 @@ export default function UsersSettings() {
           {migrating ? 'Running…' : 'Run cost-data migration'}
         </button>
         {migrateResult && (
-          <ul className="text-muted text-sm">
+          <ul className="text-muted text-[13px]">
             {Object.entries(migrateResult).map(([key, count]) => (
               <li key={key}>
                 {key}: {count} migrated

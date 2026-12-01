@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { collection, getDocs, orderBy, query } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
@@ -58,13 +59,13 @@ export default function TeardownProfileList({
 
   const columns: DataListColumn<TeardownProfile>[] = [
     { key: 'model', header: 'Model', cell: (p) => modelLabel(p.model), cardTitle: true },
-    { key: 'profileId', header: 'Profile', cell: (p) => <span className="font-mono text-xs">{p.profileId}</span>, cardSubtitle: true },
+    { key: 'profileId', header: 'Profile', cell: (p) => <span className="font-mono text-[12px]">{p.profileId}</span>, cardSubtitle: true },
     { key: 'grade', header: 'Donor grade', cell: (p) => p.donorGrade },
     { key: 'parts', header: 'Expected parts', cell: (p) => p.expectedParts.length, className: 'num-md' },
   ]
 
   return (
-    <div className="p-4 sm:p-6">
+    <div className="page">
       <PageHeader
         title="Teardown profiles"
         action={

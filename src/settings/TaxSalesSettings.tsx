@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { doc, getDoc } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
@@ -105,8 +106,8 @@ export default function TaxSalesSettings() {
   }
 
   return (
-    <div className="mx-auto flex max-w-lg flex-col gap-6 p-4 sm:p-6">
-      <section className="card flex flex-col gap-3 p-4">
+    <div className="page-form">
+      <section className="form-panel form-grid">
         <h3 className="section-title">Tax rate history</h3>
         {taxError && <p className="banner-danger">{taxError}</p>}
         {loadingTax ? (
@@ -115,9 +116,9 @@ export default function TaxSalesSettings() {
             Loading…
           </div>
         ) : rates.length === 0 ? (
-          <p className="text-muted text-sm">No tax rate has been set yet.</p>
+          <p className="text-muted text-[13px]">No tax rate has been set yet.</p>
         ) : (
-          <ul className="flex flex-col gap-1 text-sm">
+          <ul className="flex flex-col gap-1 text-[13px]">
             {rates.map((r, i) => (
               <li key={i} className="flex justify-between border-b border-line-2 py-1 last:border-0">
                 <span>{formatDate(r.effectiveFrom)}</span>
@@ -129,7 +130,7 @@ export default function TaxSalesSettings() {
 
         <div className="mt-2 flex flex-col gap-2 border-t border-line pt-3 sm:flex-row">
           <label className="flex flex-1 flex-col gap-1">
-            <span className="text-sm font-medium">Effective from</span>
+            <span className="text-[13px] font-medium">Effective from</span>
             <input
               type="date"
               min={todayInputValue()}
@@ -139,7 +140,7 @@ export default function TaxSalesSettings() {
             />
           </label>
           <label className="flex flex-1 flex-col gap-1">
-            <span className="text-sm font-medium">Rate (%)</span>
+            <span className="text-[13px] font-medium">Rate (%)</span>
             <input
               type="number"
               step="0.01"
@@ -158,12 +159,12 @@ export default function TaxSalesSettings() {
             {addingRate ? 'Adding…' : 'Add rate'}
           </button>
         </div>
-        <p className="text-muted text-xs">
+        <p className="text-muted text-[12px]">
           A new rate can only take effect today or later — it can never be backdated onto a past sale.
         </p>
       </section>
 
-      <section className="card flex flex-col gap-3 p-4">
+      <section className="form-panel form-grid">
         <h3 className="section-title">Sales</h3>
         {salesError && <p className="banner-danger">{salesError}</p>}
         {salesSaved && <p className="banner-success">Saved.</p>}
@@ -175,7 +176,7 @@ export default function TaxSalesSettings() {
         ) : (
           <>
             <label className="flex flex-col gap-1">
-              <span className="text-sm font-medium">Staff discount limit (%)</span>
+              <span className="text-[13px] font-medium">Staff discount limit (%)</span>
               <input
                 type="number"
                 min="0"
@@ -188,7 +189,7 @@ export default function TaxSalesSettings() {
               />
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-sm font-medium">Default USD→CAD rate</span>
+              <span className="text-[13px] font-medium">Default USD→CAD rate</span>
               <input
                 type="number"
                 step="0.0001"
@@ -203,10 +204,10 @@ export default function TaxSalesSettings() {
                 }
                 className="input"
               />
-              <span className="text-muted text-xs">Pre-fills USD sale forms — never applied automatically.</span>
+              <span className="text-muted text-[12px]">Pre-fills USD sale forms — never applied automatically.</span>
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-sm font-medium">Teardown labour per phone ($)</span>
+              <span className="text-[13px] font-medium">Teardown labour per phone ($)</span>
               <input
                 type="number"
                 step="0.01"
@@ -215,7 +216,7 @@ export default function TaxSalesSettings() {
                 onChange={(e) => setLabourDollars(e.target.value)}
                 className="input"
               />
-              <span className="text-muted text-xs">
+              <span className="text-muted text-[12px]">
                 Reports only — shown as its own column and subtracted in "profit after labour" for each torn-down phone.
                 It never changes any part's allocated cost, the ledger, or any stored number, and every Profit report
                 re-labels with the new figure the next time it's opened. $0 hides the column.

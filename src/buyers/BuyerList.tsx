@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { collection, getDocs, orderBy, query } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -39,11 +40,11 @@ export default function BuyerList({ onCreate, onEdit }: { onCreate: () => void; 
     { key: 'tier', header: 'Tier', cell: (b) => b.tier },
     { key: 'terms', header: 'Terms', cell: (b) => b.terms },
     { key: 'tax', header: 'Tax', cell: (b) => <BuyerTaxStatusBadge status={b.taxStatus ?? 'taxable'} /> },
-    { key: 'country', header: 'Country', cell: (b) => b.country ?? 'CA', className: 'font-mono text-sm' },
+    { key: 'country', header: 'Country', cell: (b) => b.country ?? 'CA', className: 'font-mono text-[13px]' },
   ]
 
   return (
-    <div className="p-4 sm:p-6">
+    <div className="page">
       <PageHeader
         title="Buyers"
         action={

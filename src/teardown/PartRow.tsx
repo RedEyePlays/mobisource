@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import Money from '../components/Money'
 import type { Cents } from '../types'
@@ -32,16 +33,16 @@ export default function PartRow({
   )
 
   return (
-    <div className="card px-4 py-4">
-      <div className="mb-3 flex items-center justify-between">
+    <div className="panel px-4 py-3">
+      <div className="mb-2.5 flex items-center justify-between gap-3">
         <div>
-          <div className="text-lg font-semibold">{label}</div>
-          <div className="text-muted font-mono text-sm">{skuCode}</div>
+          <div className="text-[13px] font-semibold text-ink">{label}</div>
+          <div className="mono text-ink-3">{skuCode}</div>
         </div>
         <div className="flex items-center gap-2">
           {outcome === 'harvested' && allocatedPreview != null && <Money amount={allocatedPreview} size="lg" />}
           {onRemove && (
-            <button onClick={onRemove} className="text-muted px-2 py-1 text-sm" aria-label={`Remove ${label}`}>
+            <button onClick={onRemove} className="btn-ghost btn-sm" aria-label={`Remove ${label}`}>
               Remove
             </button>
           )}
@@ -97,7 +98,7 @@ export default function PartRow({
               className="input"
             />
           )}
-          {!reason.trim() && <p className="text-danger text-sm">A reason is required for a scrapped part.</p>}
+          {!reason.trim() && <p className="field-error">A reason is required for a scrapped part.</p>}
         </div>
       )}
     </div>

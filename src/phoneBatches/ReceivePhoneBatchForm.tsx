@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
@@ -116,7 +117,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
 
   if (result) {
     return (
-      <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
+      <div className="page-form">
         <PageHeader title="Batch received" />
 
         {result.imeiWarnings.length > 0 && (
@@ -132,7 +133,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
             <div key={phone.key} className="card flex items-center justify-between p-3">
               <div>
                 <div className="font-medium">{phone.model || `Phone ${i + 1}`}</div>
-                <div className="text-muted font-mono text-sm">{phone.imei || phone.imeiBlankReason}</div>
+                <div className="text-muted font-mono text-[13px]">{phone.imei || phone.imeiBlankReason}</div>
               </div>
               <Money amount={result.phoneCostsCAD[i]} size="md" />
             </div>
@@ -147,7 +148,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
   }
 
   return (
-    <div className="p-4 sm:p-6 md:mx-auto md:max-w-2xl">
+    <div className="page-form">
       <PageHeader title="Receive a phone batch" />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <label className="field">
@@ -247,7 +248,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
               </div>
 
               <div className="flex flex-col gap-3 sm:grid sm:grid-cols-2">
-                <label className="field text-sm">
+                <label className="field text-[13px]">
                   Model
                   <input
                     value={phone.model}
@@ -257,7 +258,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
                     required
                   />
                 </label>
-                <label className="field text-sm">
+                <label className="field text-[13px]">
                   Grade
                   <select
                     value={phone.condition}
@@ -273,7 +274,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
                 </label>
               </div>
 
-              <label className="field text-sm">
+              <label className="field text-[13px]">
                 IMEI (leave blank if unreadable)
                 <input
                   value={phone.imei}
@@ -283,7 +284,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
               </label>
 
               {!phone.imei && (
-                <label className="field text-sm">
+                <label className="field text-[13px]">
                   Reason IMEI is blank
                   <input
                     value={phone.imeiBlankReason}
@@ -294,7 +295,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
                 </label>
               )}
 
-              <label className="field text-sm">
+              <label className="field text-[13px]">
                 Own price ({currency}, optional — blank shares the lump sum)
                 <input
                   value={phone.priceDollars}
@@ -307,7 +308,7 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
                 />
               </label>
 
-              <label className="field text-sm">
+              <label className="field text-[13px]">
                 Notes
                 <input
                   value={phone.notes}
@@ -324,11 +325,11 @@ export default function ReceivePhoneBatchForm({ onDone }: { onDone: () => void }
 
         {error && <p className="banner-danger">{error}</p>}
 
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <button type="submit" disabled={submitting} className="btn-primary sm:flex-1">
+        <div className="form-actions">
+          <button type="submit" disabled={submitting} className="btn-primary">
             {submitting ? 'Receiving…' : 'Receive batch'}
           </button>
-          <button type="button" onClick={onDone} className="btn-secondary sm:flex-1">
+          <button type="button" onClick={onDone} className="btn-secondary">
             Cancel
           </button>
         </div>
