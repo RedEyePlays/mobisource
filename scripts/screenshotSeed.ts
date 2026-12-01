@@ -116,6 +116,12 @@ async function main() {
     ['it4', 'w1', 'MS-SCRN-IP14P-B-PULL', 'B', 'B-15', 12180, 18],
     ['it5', 's1', 'MS-CAMF-IP14P-A-PULL', 'A', 'A-03', 1860, 39],
     ['it6', 'w1', 'MS-CHRG-IP14P-A-PULL', 'C', '', 0, 64],
+    // Five more grade-A screens, so one serialized product has 6 units on the shelf.
+    ['it7', 's1', 'MS-SCRN-IP14P-A-PULL', 'A', 'B-14', 16925, 11],
+    ['it8', 's3', 'MS-SCRN-IP14P-A-PULL', 'A', 'B-14', 17100, 9],
+    ['it9', 'w1', 'MS-SCRN-IP14P-A-PULL', 'A', 'B-16', 15200, 34],
+    ['it10', 's1', 'MS-SCRN-IP14P-A-PULL', 'A', 'B-16', 16925, 62],
+    ['it11', 's3', 'MS-SCRN-IP14P-A-PULL', 'A', 'B-14', 17100, 4],
   ]
   for (const [id, donorId, sku, grade, location, cost, daysAgo] of items) {
     b.set(db.doc(`stockItems/${id}`), {
@@ -167,6 +173,31 @@ async function main() {
     totalDiscrepancyCAD: 0, hstPaidCAD: 0,
     lines: [{ skuCode: 'ACC-CABL-NEXOM-USBC1M', supplierSku: 'NX-C1', qty: 50, unitCostUSD: 300, unitCostCAD: 411, shippingOverrideCurrency: null, shippingOverrideAmount: null, shippingOverrideAmountCAD: null, shippingAllocatedCAD: 0, landedCostCAD: 411, unitsCorrected: null, discrepancyCAD: null }],
   })
+
+  // The cable's stock came from three places: opening stock (no invoice),
+  // an old USD receipt from before receipts had a currency (INV-4471, above,
+  // shipping still pending), and a CAD receipt from a supplier on the list.
+  b.set(db.doc('suppliers/nexom'), { supplierId: 'nexom', name: 'NEXOM Canada', country: 'CA', contact: {}, notes: '', active: true })
+  b.set(db.doc('bulkReceipts/NX-881'), {
+    receiptId: 'NX-881', supplierId: 'nexom', supplier: 'NEXOM Canada', invoiceRef: 'NX-881', currency: 'CAD', fxRate: null,
+    receivedAt: at(2, 10), shippingStatus: 'included', shippingCurrency: 'CAD', shippingTotal: 1000, shippingTotalCAD: 1000,
+    shippingAppliedAt: null, totalDiscrepancyCAD: 0, hstPaidCAD: 2470,
+    lines: [{ skuCode: 'ACC-CABL-NEXOM-USBC1M', supplierSku: 'NX-C1', qty: 50, unitCostOriginal: 380, unitCostCAD: 380, shippingOverrideCurrency: null, shippingOverrideAmount: null, shippingOverrideAmountCAD: null, shippingAllocatedCAD: 1000, landedCostCAD: 400, unitsCorrected: null, discrepancyCAD: null }],
+  })
+  const ledger: [string, number, number, string, string, number][] = [
+    ['mv-open-cable', 20, 500, 'opening', 'counted Nov 30', 31],
+    ['mv-4471-cable', 50, 411, 'INV-4471', '', 5],
+    ['mv-nx881-cable', 50, 400, 'NX-881', '', 2],
+  ]
+  for (const [id, qty, unitCost, ref, note, daysAgo] of ledger) {
+    b.set(db.doc(`stockMovements/${id}`), {
+      movementId: id, at: at(daysAgo, 10), type: 'receive', skuCode: 'ACC-CABL-NEXOM-USBC1M', itemId: '', qty, unitCost, ref,
+      brand: 'mobisource', note,
+    })
+  }
+  // A legacy name-keyed mapping (from free-text receiving) and a supplierId-keyed one.
+  b.set(db.doc('supplierSkuMap/ali-wholesale__nx-c1'), { supplier: 'Ali Wholesale', supplierSku: 'NX-C1', skuCode: 'ACC-CABL-NEXOM-USBC1M' })
+  b.set(db.doc('supplierSkuMap/sid_nexom__nx-c1'), { supplierId: 'nexom', supplier: 'NEXOM Canada', supplierSku: 'NX-C1', skuCode: 'ACC-CABL-NEXOM-USBC1M' })
 
   b.set(db.doc('config/sales'), { staffDiscountLimitPct: 10, defaultUsdCadRate: 1.37, teardownLabourPerPhone: 0 })
   await b.commit()
