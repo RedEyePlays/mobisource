@@ -60,6 +60,8 @@ function fail(msg: string) {
 
 async function signIn(browser: Browser, email: string, viewport: { width: number; height: number }, scheme: Scheme) {
   const context = await browser.newContext({ viewport, colorScheme: scheme })
+  // tsx/esbuild wraps named functions with __name(); give page.evaluate callbacks a no-op shim.
+  await context.addInitScript('globalThis.__name = (f) => f')
   const page = await context.newPage()
   await page.goto(baseUrl)
   await page.getByPlaceholder('Email').fill(email)
