@@ -1,6 +1,7 @@
 import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { FieldValue } from 'firebase-admin/firestore'
 import { allocateShipping } from './allocateShipping.js'
+import { blendAvgLandedCost } from './blendAvgLandedCost.js'
 import { receiptAmountToCAD, receiptNeedsFxRate } from './receiptCurrency.js'
 import { supplierSkuMapLookupIds } from './supplierSkuMapId.js'
 import { cents, foreignCents } from './types.js'
@@ -336,14 +337,13 @@ export async function receiveBulkShipment(
         ? (bulkStockCostsSnaps[i].data() as BulkStockCosts)
         : null
       const newQtyOnHand = (existingBulkStock?.qtyOnHand ?? 0) + line.qty
-      const newAvgLandedCost = existingBulkStock && existingBulkStockCosts
-        ? cents(
-            Math.round(
-              (existingBulkStock.qtyOnHand * existingBulkStockCosts.avgLandedCost + line.qty * landedCostCAD) /
-                newQtyOnHand,
-            ),
-          )
-        : landedCostCAD
+      const newAvgLandedCost = blendAvgLandedCost(
+        existingBulkStock && existingBulkStockCosts
+          ? { qtyOnHand: existingBulkStock.qtyOnHand, avgLandedCost: existingBulkStockCosts.avgLandedCost }
+          : null,
+        line.qty,
+        landedCostCAD,
+      )
       const bulkStock: WithFieldValue<BulkStock> = {
         skuCode: line.skuCode,
         qtyOnHand: newQtyOnHand,
