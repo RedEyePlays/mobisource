@@ -133,7 +133,7 @@ export default function BulkDetail({
               Loading…
             </div>
           ) : receives.length === 0 ? (
-            <p className="text-[13px] text-ink-3">Never received.</p>
+            <p className="text-[13px] text-ink-3">No receipts in the stock ledger yet.</p>
           ) : (
             <ul className="receive-list">
               {receives.map((r) => (
