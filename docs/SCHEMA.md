@@ -1868,7 +1868,7 @@ missing one, in `skuCode` order, in batches of 400 — each batch its own
 transaction that re-reads the counter and re-checks each SKU fresh
 (skipping any already numbered), so a second full run finds nothing left
 to do and an interrupted run's remainder is picked up correctly by
-re-running it. **Triggered from the SKU list** (`SkuList.tsx`): a banner
+re-running it. **Triggered from the Products page** (`src/products/ProductsPage.tsx`, §24): a banner
 ("N SKUs don't have a number yet") with a "Number existing SKUs" button
 shows whenever any loaded SKU (active or inactive) has no `skuNumber`,
 and disappears once none are left. The button disables itself while the
@@ -1900,10 +1900,10 @@ then a `skus` doc ID (skuCode), then a barcode, then a parsed SKU number
 — the scan box also accepts a typed SKU number directly, no scanner
 needed. `SkuForm.tsx` has a part/accessory toggle (locked after creation,
 since `kind` is an identity field) that shows only that kind's fields.
-`SkuList.tsx` searches by number/code/name/brand/model/barcode and
-filters by kind/category/active; it loads the **whole catalog** once
-(SKU docs are small — a few thousand of them is a cheap single read) and
-keeps the expensive part — a live stock-on-hand lookup per row — scoped
+The Products page (§24) searches by number/code/name/brand/model/barcode
+and filters by kind/category/model/status/low stock; it loads the **whole
+catalog** once (SKU docs are small — a few thousand of them is a cheap
+single read) and keeps the expensive part — live per-SKU counts — scoped
 to only the current page (50 rows), so it stays fast regardless of
 catalog size.
 
@@ -2054,11 +2054,11 @@ are the only two places that read `token.staff` at all.
 | Discount past the limit, or below cost | — | ✓ | ✓ |
 | Daily close: today (`closeDay`) | ✓ | ✓ | ✓ |
 | Daily close: history (`dailyCloses` read, beyond ~24h — see below) | — | ✓ | ✓ |
-| Inventory and Count (`adjustStock`) — quantities/locations, no costs | ✓ | ✓ | ✓ |
+| Products: on hand, reserved, retail, units; Count (`adjustStock`) — no costs | ✓ | ✓ | ✓ |
 | Teardown (`performTeardown`) — no allocated costs shown | ✓ | ✓ | ✓ |
 | Single donor intake (`intakeDonor`) | ✓ | ✓ | ✓ |
-| SKUs: view, print labels; one-time `assignSkuNumbers` backfill | ✓ | ✓ | ✓ |
-| SKUs: create/edit/deactivate | — | ✓ | ✓ |
+| Products: view, print labels; one-time `assignSkuNumbers` backfill | ✓ | ✓ | ✓ |
+| Products: create/edit/deactivate, value at cost, avg landed cost, receipt history; opening stock (`addOpeningStock`) | — | ✓ | ✓ |
 | Phone batches (`receivePhoneBatch`), bulk receiving (`receiveBulkShipment`/`applyReceiptShipping`), returns (`processReturn`/`getCreditNotePdf`), wholesale orders (`addOrderCost`), teardown profiles | — | ✓ | ✓ |
 | Buyers/suppliers: view | ✓ | ✓ | ✓ |
 | Buyers/suppliers: create/edit | — | ✓ | ✓ |
@@ -2241,11 +2241,12 @@ an optional `dpi`.
 Three print entry points, all through the same `printBulkLabels`/
 `SkuLabelFields` client (`src/printing/printClient.ts`):
 
-- **`SkuList.tsx`** — a per-row "Print" column (copies + a per-SKU price
-  checkbox, defaulting per `defaultShowPrice`), plus a multi-select
-  ("Select page" / individual checkboxes) with a single "Print selected
-  (N)" action sharing one copies count across the batch, each label still
-  keyed to its own SKU's price default/toggle.
+- **Products page** (`src/products/`) — "Print labels" in each row's ⋯
+  menu (copies + a per-SKU price checkbox, defaulting per
+  `defaultShowPrice`), a unit label from a serialized unit's ⋯ menu, and a
+  multi-select bulk-action bar whose "Print labels" shares one copies
+  count across the selection, each label still keyed to its own SKU's
+  price default/toggle.
 - **`SkuForm.tsx`** — after a successful save, a "Saved" panel offers an
   immediate print of that SKU's new label.
 
@@ -2354,3 +2355,59 @@ today's volume; at tens of thousands of parts this wants a server-side
 rollup — one summary doc per phone, rewritten by a trigger whenever one of
 its parts' orders, returns or order costs changes — so a report reads
 hundreds of docs instead of every order.
+
+---
+
+## 24. Products — one page for the catalog and its stock
+
+`src/products/ProductsPage.tsx` replaces the old SKUs, Inventory and
+Receiving → Stock lists. Nav: Stock → **Products**, Count, Receiving
+(Count and Receiving stay workflows); Teardown profiles moved into Phones
+and the Catalog group is gone. The old `skus` and `inventory` section keys
+resolve to Products (`resolveSection`, `src/sectionRoles.ts`), so
+bookmarks and Home's links still land.
+
+**One row per SKU:** name + `#skuNumber`, kind, category or part type, on
+hand, reserved, retail, and (manager+) value at cost.
+
+- On hand: `bulkStock.qtyOnHand` for bulk SKUs; the count of `stockItems`
+  with status `inStock` for serialized ones.
+- Reserved: the `reserved` stockItems count for serialized SKUs; "—" for
+  bulk (bulk stock has no reservations).
+- Value at cost (manager+): bulk = qtyOnHand × `bulkStockCosts.avgLandedCost`.
+  Serialized costs live per unit in `stockItemCosts`, so the row's value
+  fills in when it's expanded (Σ in-stock unit costs) rather than reading
+  every unit's cost doc for every row.
+
+**Expanding a row.** Serialized: its in-stock and reserved units — grade,
+status, bin, supplier · date, phone, age, (manager+) cost — with Print unit
+label and View phone in each unit's ⋯ menu. Bulk: qty and reorder point
+for everyone; for manager+ also the average landed cost and the last five
+`receive` ledger rows (receipt supplier · invoice, or "Opening stock" and
+its note).
+
+**Staying fast at thousands of SKUs and tens of thousands of units.**
+
+```
+on load      skus (whole catalog, once), bulkStock (one small doc per bulk
+             SKU — on hand, reorder point, low-stock filter), and for
+             manager+ bulkStockCosts (same size). Search/filter in memory.
+per page     50 rows; per serialized SKU on the page, two
+             getCountFromServer counts (inStock, reserved), cached by
+             skuCode — counted server-side, never downloaded.
+on expand    serialized: one stockItems query (skuCode ==, status in
+             [inStock, reserved], limit 200) + its donors/unit costs in
+             `in` chunks of 30. Bulk (manager+): stockMovements where
+             skuCode == X and type == 'receive' (two equality filters, no
+             composite index), newest 5, + those receipts by ID.
+```
+
+Units are never loaded until a row is expanded.
+
+**Roles.** Staff see on hand, reserved, retail and units, and print labels.
+No cost, value, average cost or receipt history (the cost docs, the ledger
+and `bulkReceipts` are manager+ in the rules, so none of them is even
+queried for staff), and no New product, Opening stock, Receive stock, Edit
+or Deactivate. New product and Edit open `SkuForm.tsx` in a side panel;
+Opening stock (§7) opens in the same panel.
+
