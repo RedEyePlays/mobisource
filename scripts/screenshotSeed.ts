@@ -195,6 +195,7 @@ async function main() {
       brand: 'mobisource', note,
     })
   }
+  b.set(db.doc('bulkStock/ACC-CABL-NEXOM-USBC1M'), { lastReceivedAt: at(2, 10) }, { merge: true })
   // A legacy name-keyed mapping (from free-text receiving) and a supplierId-keyed one.
   b.set(db.doc('supplierSkuMap/ali-wholesale__nx-c1'), { supplier: 'Ali Wholesale', supplierSku: 'NX-C1', skuCode: 'ACC-CABL-NEXOM-USBC1M' })
   b.set(db.doc('supplierSkuMap/sid_nexom__nx-c1'), { supplierId: 'nexom', supplier: 'NEXOM Canada', supplierSku: 'NX-C1', skuCode: 'ACC-CABL-NEXOM-USBC1M' })
