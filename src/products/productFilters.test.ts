@@ -135,7 +135,7 @@ describe('bulkValueAtCost', () => {
   })
 
   it('a single unit is worth exactly its cost', () => {
-    expect(bulkValueAtCost(1, c(1)).valueOf()).toBe(1)
+    expect(bulkValueAtCost(1, c(1))).toBe(1)
   })
 })
 
