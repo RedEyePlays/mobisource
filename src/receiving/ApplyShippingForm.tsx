@@ -7,6 +7,7 @@ import PageHeader from '../components/PageHeader'
 import Money, { formatMoney } from '../components/Money'
 import DataList from '../components/DataList'
 import type { DataListColumn } from '../components/DataList'
+import { receiptCurrency, receiptLineOriginalCost } from './receiptCurrency'
 import type { BulkReceipt, BulkReceiptLine, Cents, PurchaseCurrency } from '../types'
 
 const CURRENCIES: readonly PurchaseCurrency[] = ['CAD', 'USD']
@@ -42,6 +43,13 @@ export default function ApplyShippingForm({
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState<ApplyResult | null>(null)
+  // A CAD invoice has no rate. It needs one only if this late bill (or an
+  // override) is in USD; it then becomes the receipt's rate.
+  const [fxRate, setFxRate] = useState('')
+  const invoiceCurrency = receiptCurrency(receipt)
+  const needsNewRate =
+    receipt.fxRate == null &&
+    (shippingCurrency === 'USD' || Object.values(overrides).some((o) => o.oversized && o.currency === 'USD'))
 
   function updateOverride(skuCode: string, patch: Partial<OverrideState>) {
     setOverrides((o) => ({ ...o, [skuCode]: { ...o[skuCode], ...patch } }))
@@ -61,6 +69,7 @@ export default function ApplyShippingForm({
         receiptId: receipt.receiptId,
         shipping: { currency: shippingCurrency, total: dollarsToCents(shippingTotal) },
         lineOverrides,
+        ...(needsNewRate ? { fxRate: Number(fxRate) } : {}),
       })
       setResult(response.data)
     } catch (err) {
@@ -95,6 +104,18 @@ export default function ApplyShippingForm({
   const columns: DataListColumn<BulkReceiptLine>[] = [
     { key: 'sku', header: 'SKU', cardTitle: true, cell: (l) => <span className="font-mono">{l.skuCode}</span> },
     { key: 'qty', header: 'Qty', cell: (l) => l.qty },
+    {
+      key: 'unitCostOriginal',
+      header: `Unit cost (${invoiceCurrency})`,
+      cell: (l) => {
+        const { currency, unitCostOriginal } = receiptLineOriginalCost(receipt, l)
+        return currency === 'CAD' ? (
+          <Money amount={unitCostOriginal as Cents} size="sm" />
+        ) : (
+          <span className="tabular-nums">US{formatMoney(unitCostOriginal as Cents)}</span>
+        )
+      },
+    },
     { key: 'unitCost', header: 'Unit cost (CAD)', cell: (l) => <Money amount={l.unitCostCAD} size="sm" /> },
     {
       key: 'override',
@@ -148,7 +169,10 @@ export default function ApplyShippingForm({
         ← Back to pending receipts
       </button>
       <PageHeader title="Apply shipping" subtitle={`${receipt.supplier} / ${receipt.invoiceRef}`} />
-      <p className="text-muted mb-4">FX rate captured at receiving: {receipt.fxRate}</p>
+      <p className="text-muted mb-4">
+        {invoiceCurrency} invoice ·{' '}
+        {receipt.fxRate != null ? `FX rate captured at receiving: ${receipt.fxRate}` : 'no FX rate (nothing in USD yet)'}
+      </p>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:gap-3">
@@ -175,6 +199,21 @@ export default function ApplyShippingForm({
           />
         </div>
 
+        {needsNewRate && (
+          <label className="field sm:max-w-xs">
+            FX rate (USD→CAD)
+            <input
+              value={fxRate}
+              onChange={(e) => setFxRate(e.target.value)}
+              type="number"
+              step="0.0001"
+              min="0"
+              className="input"
+              required
+            />
+            <span className="text-[12px] text-ink-3">This CAD invoice has no rate yet — it converts only the USD shipping.</span>
+          </label>
+        )}
         <DataList items={receipt.lines} getRowKey={(l) => l.skuCode} columns={columns} emptyMessage="No lines." />
 
         {error && <p className="banner-danger">{error}</p>}
