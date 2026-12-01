@@ -120,16 +120,33 @@ describe('addTaxRate', () => {
 })
 
 describe('updateSalesConfig', () => {
+  it('defaults teardownLabourPerPhone to 0 and saves a given whole-cents value', async () => {
+    const db = fakeDb()
+    const result = await updateSalesConfig(db as never, { staffDiscountLimitPct: 10, teardownLabourPerPhone: 1000 })
+    expect(result.teardownLabourPerPhone).toBe(1000)
+    expect(db.sets['config/sales']).toEqual({ staffDiscountLimitPct: 10, defaultUsdCadRate: null, teardownLabourPerPhone: 1000 })
+  })
+
+  it('rejects a negative or fractional teardownLabourPerPhone', async () => {
+    const db = fakeDb()
+    await expect(
+      updateSalesConfig(db as never, { staffDiscountLimitPct: 10, teardownLabourPerPhone: -1 }),
+    ).rejects.toThrow(/teardownLabourPerPhone/)
+    await expect(
+      updateSalesConfig(db as never, { staffDiscountLimitPct: 10, teardownLabourPerPhone: 10.5 }),
+    ).rejects.toThrow(/teardownLabourPerPhone/)
+  })
+
   it('saves staffDiscountLimitPct with no USD rate', async () => {
     const db = fakeDb()
     const result = await updateSalesConfig(db as never, { staffDiscountLimitPct: 10 })
-    expect(result).toEqual({ staffDiscountLimitPct: 10, defaultUsdCadRate: null })
+    expect(result).toEqual({ staffDiscountLimitPct: 10, defaultUsdCadRate: null, teardownLabourPerPhone: 0 })
   })
 
   it('saves both fields when a USD rate is given', async () => {
     const db = fakeDb()
     const result = await updateSalesConfig(db as never, { staffDiscountLimitPct: 15, defaultUsdCadRate: 1.37 })
-    expect(result).toEqual({ staffDiscountLimitPct: 15, defaultUsdCadRate: 1.37 })
+    expect(result).toEqual({ staffDiscountLimitPct: 15, defaultUsdCadRate: 1.37, teardownLabourPerPhone: 0 })
   })
 
   it('rejects staffDiscountLimitPct outside 0-100', async () => {
