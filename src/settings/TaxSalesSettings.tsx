@@ -31,6 +31,7 @@ export default function TaxSalesSettings() {
   const [salesError, setSalesError] = useState('')
   const [savingSales, setSavingSales] = useState(false)
   const [salesSaved, setSalesSaved] = useState(false)
+  const [labourDollars, setLabourDollars] = useState('0')
 
   async function loadTax() {
     setLoadingTax(true)
@@ -51,7 +52,11 @@ export default function TaxSalesSettings() {
     setSalesError('')
     try {
       const snap = await getDoc(doc(db, 'config', 'sales'))
-      if (snap.exists()) setSalesConfig(snap.data() as SalesConfig)
+      if (snap.exists()) {
+        const config = snap.data() as SalesConfig
+        setSalesConfig(config)
+        setLabourDollars(((config.teardownLabourPerPhone ?? 0) / 100).toFixed(2))
+      }
     } catch (err) {
       setSalesError((err as Error).message)
     } finally {
@@ -87,8 +92,10 @@ export default function TaxSalesSettings() {
     setSalesSaved(false)
     setSavingSales(true)
     try {
+      const labour = Number(labourDollars || '0')
+      if (!Number.isFinite(labour) || labour < 0) throw new Error('Teardown labour must be $0 or more.')
       const updateSalesConfig = httpsCallable(functions, 'updateSalesConfig')
-      await updateSalesConfig(salesConfig)
+      await updateSalesConfig({ ...salesConfig, teardownLabourPerPhone: Math.round(labour * 100) })
       setSalesSaved(true)
     } catch (err) {
       setSalesError((err as Error).message)
@@ -197,6 +204,22 @@ export default function TaxSalesSettings() {
                 className="input"
               />
               <span className="text-muted text-xs">Pre-fills USD sale forms — never applied automatically.</span>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium">Teardown labour per phone ($)</span>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={labourDollars}
+                onChange={(e) => setLabourDollars(e.target.value)}
+                className="input"
+              />
+              <span className="text-muted text-xs">
+                Reports only — shown as its own column and subtracted in "profit after labour" for each torn-down phone.
+                It never changes any part's allocated cost, the ledger, or any stored number, and every Profit report
+                re-labels with the new figure the next time it's opened. $0 hides the column.
+              </span>
             </label>
             <button onClick={() => void handleSaveSales()} disabled={savingSales} className="btn-primary btn-block">
               {savingSales ? 'Saving…' : 'Save'}

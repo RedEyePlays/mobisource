@@ -381,6 +381,14 @@ taxRateBps       number    the rate actually applied, basis points (1300 = 13%);
                             nonzero rate was configured — see §11
 taxStatus        string    the buyer's taxStatus *as of confirm* — snapshotted
                             here so it can never drift from what was charged
+buyerCountry     string    the buyer's country *as of confirm* (ISO alpha-2,
+                            missing country reads 'CA') — frozen like
+                            taxStatus so correcting a buyer later never moves
+                            a past sale between local and export (§23).
+                            Absent on a 'quoted' order and on any order
+                            confirmed before this field existed — no
+                            backfill; reports fall back to the buyer's
+                            current country and mark the row estimated.
 total            number    cents, always CAD — subtotal + tax
 status           string    quoted | confirmed | shipped | paid | cancelled — see §14
 createdAt        timestamp
@@ -2083,7 +2091,8 @@ writes nothing to Firestore at all.
   (`effectiveFrom` must be today or later), never edits or removes one, so
   a past order's frozen `taxRateBps` (§11) is never disturbed by a rate
   change. `updateSalesConfig` writes `config/sales`
-  (`staffDiscountLimitPct`, `defaultUsdCadRate`) — the same doc
+  (`staffDiscountLimitPct`, `defaultUsdCadRate`, `teardownLabourPerPhone`
+  — §23) — the same doc
   `createOrder.ts` reads to enforce the staff discount ceiling (above).
   `defaultUsdCadRate` is labeled explicitly as pre-fill-only: it never
   substitutes for the FX rate actually entered/confirmed on a real USD
@@ -2148,3 +2157,102 @@ regenerated for this layout change
 replaced by `sku-label-example.zpl`/`sku-label-preview.svg`;
 `harvested-label-*` is regenerated too (unchanged visually, now dpi-aware)
 to keep both previews in sync with the same script run.
+
+## 23. Profit reports
+
+A **Profit** group in Reports, above the older tabs, manager and owner
+only (`src/sectionRoles.ts`'s `canViewProfitReports`; the data it reads —
+`donorCosts`, `stockItemCosts`, `salesOrderLineCosts`, order `costs`,
+`returns` — is already manager+ in `firestore.rules`, covered by
+`tests/rules/profitReports.rules.test.ts`). Five views: by supplier → its
+batches → a batch's phones → where every part of one phone went; by
+model × grade; local vs export. Every view has a date filter and CSV
+export.
+
+### One profit model
+
+`src/reports/profit.ts` is the only place realized revenue, sale costs and
+profit are derived. Every view groups its rows; none recomputes money.
+
+```
+Cost              donorCosts.purchaseCost
+Realized revenue  Σ its parts' order-line revenue after returns (CAD, as
+                  stored at confirm — never re-converted), plus resoldPrice
+                  when status is 'resoldWhole' (no parts)
+Sale costs        Σ those lines' shares of their orders' shipping/courier/
+                  fees (costSharesByOrderLine — the same split
+                  netCostSharesByLine re-keys)
+Realized profit   revenue − sale costs − cost
+Still on shelf    Σ allocatedCost of in-stock and reserved parts — shown
+                  beside profit, never inside it. Unsold stock is neither
+                  profit nor loss.
+Scrapped          count of scrapped parts (their allocatedCost is already
+                  0, so profit doesn't move)
+Recovered %       revenue ÷ cost; for a group, Σ revenue ÷ Σ cost (pooled,
+                  Donor ROI's rule — never an average of per-phone ratios)
+```
+
+It reads **order lines, not stockItems**, for sales: a part sold, returned
+to stock and resold appears as two lines, and only lines + returns can tell
+those apart. Each return line is matched FIFO to the order lines it came
+from (same item for a serialized line; same SKU, same price first, for a
+bulk line — so a discount-split pair is matched once, never twice).
+
+**Returns, exactly:** a *restock* refund comes off the line's revenue and
+the unit's cost comes off the line's cost — the sale doesn't count, and the
+part is back in stock (so it's in "still on shelf"). A *write-off* refund
+comes off revenue; the cost stays, a permanent loss. A line's share of its
+order's sale costs is **never** reduced by a return — that shipping/fee was
+really paid when the order went out. This matches `bulkMarginBySku`;
+`marginBySku` (per-SKU, stockItem based) differs only in dropping a
+returned item's cost share, which is why the Profit views don't reuse it.
+
+**Teardown labour** (`config/sales.teardownLabourPerPhone`, whole cents,
+default 0, owner-only in Settings → Tax & Sales): report-time only. When
+non-zero it shows as its own column and is subtracted per torn-down phone
+in a separate "profit after labour". It never touches `allocatedCost`, the
+ledger, or any stored number; changing it re-labels the reports the next
+time they render.
+
+**Walk-in / unknown:** a donor with `supplierId: ''` groups under its own
+supplier row; `batchId: ''` under "No batch (single intake)".
+
+**Phones only for supplier profit.** Bulk aftermarket stock has no lot
+tracking (one average cost per SKU) and `bulkReceipts.supplier` is free
+text, so there's no honest per-supplier profit for it; it isn't invented.
+Bulk and accessory sales do appear in Local vs export.
+
+### Local vs export
+
+Every confirmed/shipped/paid sale line, serialized and bulk, split by
+country (`CA` vs everything else, then each country) and by part type
+(`partType`, or `ACC-{category}` for an accessory): revenue, cost, sale
+costs, net margin, net margin %. Country is `salesOrders.buyerCountry`
+(§3, frozen at confirm); an older order without it uses the buyer's
+current country and the row is labelled **Estimated**. Filtered by sale
+(confirm) date; the phone views filter by purchase date and count every
+later sale of those phones' parts.
+
+### Fail loudly
+
+`reconcileProfit` runs on every render of the phone views and replaces
+the numbers with an error if any identity breaks:
+Σ revenue/cost/sale costs/profit/phones by supplier == by batch == by
+model × grade == by phone; Σ cost by phone == Σ `donorCosts.purchaseCost`;
+Σ phone parts revenue == the phone-derived revenue of Local vs export over
+the same sale lines; Σ every line's cost share == Σ `amountCAD` of the
+realized orders' costs. Tested on a seeded CAD/USD dataset with mixed
+orders, both kinds of return and a split discount line
+(`src/reports/profit.test.ts`).
+
+### Performance
+
+Today the phone views query `donors` by `purchaseDate` and fetch their
+`donorCosts`/`stockItems`/`stockItemCosts` by id in chunks of 30, but
+still load every order, line-cost doc, order cost and return — a part can
+sell months after its phone was bought, so its sale can't be found by
+date. Local vs export queries `salesOrders` by `confirmedAt`. Fine at
+today's volume; at tens of thousands of parts this wants a server-side
+rollup — one summary doc per phone, rewritten by a trigger whenever one of
+its parts' orders, returns or order costs changes — so a report reads
+hundreds of docs instead of every order.

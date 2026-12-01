@@ -927,3 +927,43 @@ describe('payments', () => {
     ).rejects.toThrow(/positive integer/)
   })
 })
+
+describe('confirmOrder buyerCountry snapshot (docs/SCHEMA.md §23)', () => {
+  it('freezes the buyer country at confirm; a later correction to the buyer never moves the sale', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1', { country: 'US' })
+
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+    await confirmOrder(db, { orderId: quote.orderId, paymentMethod: 'cash' })
+
+    const confirmed = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(confirmed.buyerCountry).toBe('US')
+
+    await db.collection('buyers').doc('buyer1').update({ country: 'CA' })
+    const after = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(after.buyerCountry).toBe('US')
+  })
+
+  it('snapshots CA for a buyer doc that predates the country field', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1')
+
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+    await confirmOrder(db, { orderId: quote.orderId, paymentMethod: 'cash' })
+
+    const confirmed = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(confirmed.buyerCountry).toBe('CA')
+  })
+
+  it('leaves a still-quoted order without a snapshot', async () => {
+    await seedSku()
+    await seedItem('item1')
+    await seedBuyer('buyer1', { country: 'US' })
+
+    const quote = await createOrder(db, { buyerId: 'buyer1', itemIds: ['item1'] })
+    const quoted = (await db.collection('salesOrders').doc(quote.orderId).get()).data()!
+    expect(quoted.buyerCountry).toBeUndefined()
+  })
+})

@@ -28,6 +28,8 @@ import AdjustmentsReport from './AdjustmentsReport'
 import SalesSummaryReport from './SalesSummaryReport'
 import HstRemittanceReport from './HstRemittanceReport'
 import PageHeader from '../components/PageHeader'
+import ProfitReports, { PROFIT_TABS } from './ProfitReports'
+import type { ProfitTab } from './ProfitReports'
 
 type ReportTab =
   | 'donorRoi'
@@ -52,6 +54,10 @@ const TABS: { key: ReportTab; label: string }[] = [
 
 export default function Reports() {
   const [tab, setTab] = useState<ReportTab>('donorRoi')
+  // docs/SCHEMA.md §23 — the Profit group opens first; the older tabs'
+  // whole-collection load below only runs once one of them is opened.
+  const [profitTab, setProfitTab] = useState<ProfitTab | null>('supplier')
+  const [legacyRequested, setLegacyRequested] = useState(false)
   const [donors, setDonors] = useState<(Donor & { purchaseCost: Cents })[]>([])
   const [stockItems, setStockItems] = useState<(StockItem & { allocatedCost: Cents })[]>([])
   const [skus, setSkus] = useState<Sku[]>([])
@@ -72,6 +78,11 @@ export default function Reports() {
   )
 
   useEffect(() => {
+    if (profitTab == null) setLegacyRequested(true)
+  }, [profitTab])
+
+  useEffect(() => {
+    if (!legacyRequested) return
     let cancelled = false
 
     async function load() {
@@ -157,7 +168,7 @@ export default function Reports() {
     return () => {
       cancelled = true
     }
-  }, [refreshKey])
+  }, [refreshKey, legacyRequested])
 
   return (
     <div className="p-4 sm:p-6">
@@ -170,17 +181,39 @@ export default function Reports() {
         }
       />
 
-      <div className="mb-4 overflow-x-auto">
-        <div className="flex gap-4 border-b border-slate-200 dark:border-slate-800">
-          {TABS.map((t) => (
-            <button key={t.key} onClick={() => setTab(t.key)} className={tab === t.key ? 'tab-link-on' : 'tab-link-off'}>
-              {t.label}
-            </button>
-          ))}
+      <div className="mb-4 flex flex-col gap-2">
+        <div className="overflow-x-auto">
+          <div className="flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+            <span className="eyebrow shrink-0">Profit</span>
+            {PROFIT_TABS.map((t) => (
+              <button key={t.key} onClick={() => setProfitTab(t.key)} className={profitTab === t.key ? 'tab-link-on' : 'tab-link-off'}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="overflow-x-auto">
+          <div className="flex items-center gap-4 border-b border-slate-200 dark:border-slate-800">
+            <span className="eyebrow shrink-0">Other</span>
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                onClick={() => {
+                  setProfitTab(null)
+                  setTab(t.key)
+                }}
+                className={profitTab == null && tab === t.key ? 'tab-link-on' : 'tab-link-off'}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {loading ? (
+      {profitTab != null ? (
+        <ProfitReports key={refreshKey} tab={profitTab} />
+      ) : loading ? (
         <div className="loading-state">
           <span className="spinner" />
           Loading…

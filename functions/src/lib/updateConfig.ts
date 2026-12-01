@@ -1,5 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore'
-import type { BusinessConfig, TaxConfig, TaxRateEntry } from './types.js'
+import type { BusinessConfig, Cents, TaxConfig, TaxRateEntry } from './types.js'
+import { cents } from './types.js'
 
 export interface UpdateBusinessConfigInput {
   legalName: unknown
@@ -71,16 +72,18 @@ export async function addTaxRate(db: Firestore, { effectiveFrom, rateBps }: AddT
 export interface UpdateSalesConfigInput {
   staffDiscountLimitPct: unknown
   defaultUsdCadRate?: unknown
+  teardownLabourPerPhone?: unknown
 }
 
 export interface SalesConfigResult {
   staffDiscountLimitPct: number
   defaultUsdCadRate: number | null
+  teardownLabourPerPhone: Cents
 }
 
 /** docs/SCHEMA.md §22 — createOrder.ts reads staffDiscountLimitPct to enforce the server-side staff discount ceiling. defaultUsdCadRate only ever pre-fills a USD sale form; nothing applies it automatically. */
 export async function updateSalesConfig(db: Firestore, input: UpdateSalesConfigInput): Promise<SalesConfigResult> {
-  const { staffDiscountLimitPct, defaultUsdCadRate } = input
+  const { staffDiscountLimitPct, defaultUsdCadRate, teardownLabourPerPhone } = input
   if (!(typeof staffDiscountLimitPct === 'number' && staffDiscountLimitPct >= 0 && staffDiscountLimitPct <= 100)) {
     throw new Error('staffDiscountLimitPct must be a number between 0 and 100.')
   }
@@ -91,7 +94,20 @@ export async function updateSalesConfig(db: Firestore, input: UpdateSalesConfigI
     }
     rate = defaultUsdCadRate
   }
-  const config: SalesConfigResult = { staffDiscountLimitPct, defaultUsdCadRate: rate }
+  // docs/SCHEMA.md §23 — a report-time figure only: never folded into
+  // allocatedCost, the ledger, or any other stored number.
+  let labour = 0
+  if (teardownLabourPerPhone != null) {
+    if (!(typeof teardownLabourPerPhone === 'number' && Number.isInteger(teardownLabourPerPhone) && teardownLabourPerPhone >= 0)) {
+      throw new Error('teardownLabourPerPhone must be a whole number of cents, 0 or more.')
+    }
+    labour = teardownLabourPerPhone
+  }
+  const config: SalesConfigResult = {
+    staffDiscountLimitPct,
+    defaultUsdCadRate: rate,
+    teardownLabourPerPhone: cents(labour),
+  }
   await db.collection('config').doc('sales').set(config)
   return config
 }

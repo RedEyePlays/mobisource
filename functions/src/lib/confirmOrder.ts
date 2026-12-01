@@ -242,6 +242,10 @@ export async function confirmOrder(
       new Date(),
     )
     const taxStatus = buyer.taxStatus ?? 'taxable'
+    // Frozen here for the same reason as taxStatus (docs/SCHEMA.md §23):
+    // correcting a buyer's country later must never move a past sale
+    // between the local and export columns of a report.
+    const buyerCountry = buyer.country || 'CA'
     const { tax, appliedRateBps } = calculateTax({ subtotal, taxStatus, rateBps })
     const total = cents(subtotal + tax)
 
@@ -359,6 +363,7 @@ export async function confirmOrder(
       tax,
       taxRateBps: appliedRateBps,
       taxStatus,
+      buyerCountry,
       total,
       confirmedAt: FieldValue.serverTimestamp(),
       fxRate: appliedFxRate,

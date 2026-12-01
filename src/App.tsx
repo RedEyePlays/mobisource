@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AuthProvider, isAtLeast, useAuth } from './AuthContext'
-import type { Role } from './AuthContext'
+import { SECTION_MIN_ROLE } from './sectionRoles'
 import SignIn from './SignIn'
 import Home from './home/Home'
 import DonorList from './donors/DonorList'
@@ -73,13 +73,6 @@ interface NavGroup {
 // hiding the whole nav entry. A section listed here is entirely manager+
 // (or owner+) with nothing for staff to do in it at all, so hiding the
 // nav entry itself is correct, not just a redundant extra gate.
-const SECTION_MIN_ROLE: Partial<Record<Section, Role>> = {
-  teardownProfiles: 'manager', // catalog/config content adjacent to "SKUs: create and edit"
-  phoneBatches: 'manager',
-  receiving: 'manager',
-  expenses: 'manager',
-  reports: 'manager',
-}
 
 // docs/UI brief — the 15 sections grouped so the sidebar/bottom-nav reads
 // as a handful of things, not fifteen flat tabs.
