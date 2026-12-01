@@ -48,11 +48,11 @@ interface AccessoryInput {
 }
 
 const ACCESSORIES: AccessoryInput[] = [
-  { code: 'ACC-CABL-NEXOM-USBC1M', no: 10031, brand: 'NEXOM', name: 'NEXOM USB-C cable 1m', category: 'CABL', price: 1695, cost: 420, qty: 84, reorder: 20 },
-  { code: 'ACC-ADPT-NEXOM-20W', no: 10032, brand: 'NEXOM', name: 'NEXOM 20W USB-C adapter', category: 'ADPT', price: 2495, cost: 780, qty: 41, reorder: 10 },
-  { code: 'ACC-PROT-GLASS-IP15', no: 10040, brand: 'Generic', name: 'Tempered glass · iPhone 15', category: 'PROT', price: 995, cost: 120, qty: 120, reorder: 30 },
-  { code: 'ACC-CASE-CLEAR-IP15P', no: 10041, brand: 'Generic', name: 'Clear case · iPhone 15 Pro', category: 'CASE', price: 1495, cost: 260, qty: 36, reorder: 10 },
-  { code: 'ACC-PROT-GLASS-IP14P', no: 10039, brand: 'Generic', name: 'Tempered glass · iPhone 14 Pro', category: 'PROT', price: 995, cost: 120, qty: 6, reorder: 10 },
+  { code: 'ACC-CABL-NEXOM-USBC1M', no: 10031, brand: 'NEXOM', name: 'USB-C cable 1m', category: 'CABL', price: 1695, cost: 420, qty: 84, reorder: 20 },
+  { code: 'ACC-ADPT-NEXOM-20W', no: 10032, brand: 'NEXOM', name: '20W USB-C adapter', category: 'ADPT', price: 2495, cost: 780, qty: 41, reorder: 10 },
+  { code: 'ACC-PROT-GLASS-IP15', no: 10040, brand: 'Spigen', name: 'Tempered glass · iPhone 15', category: 'PROT', price: 995, cost: 120, qty: 120, reorder: 30 },
+  { code: 'ACC-CASE-CLEAR-IP15P', no: 10041, brand: 'Spigen', name: 'Clear case · iPhone 15 Pro', category: 'CASE', price: 1495, cost: 260, qty: 36, reorder: 10 },
+  { code: 'ACC-PROT-GLASS-IP14P', no: 10039, brand: 'Spigen', name: 'Tempered glass · iPhone 14 Pro', category: 'PROT', price: 995, cost: 120, qty: 6, reorder: 10 },
 ]
 
 async function main() {

@@ -331,12 +331,13 @@ function AppShell() {
               setSection('donors')
               setView('form')
             }}
+            onOpenSection={goToSection}
           />
         )}
 
         {section === 'pos' && <PosScreen />}
 
-        {section === 'inventory' && <StockList />}
+        {section === 'inventory' && <StockList onStartCount={() => goToSection('count')} />}
 
         {section === 'count' && <CountScreen />}
 
