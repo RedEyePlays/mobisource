@@ -7,7 +7,7 @@ export { createSku, updateSku, deactivateSku, assignSkuNumbers } from './skus.js
 export { performTeardown } from './teardown.js'
 export { createBuyer, updateBuyer } from './buyers.js'
 export { createOrder, confirmOrder, cancelOrder, addOrderCost } from './orders.js'
-export { receiveBulkShipment, applyReceiptShipping } from './receiving.js'
+export { receiveBulkShipment, applyReceiptShipping, addOpeningStock } from './receiving.js'
 export { getInvoicePdf } from './invoices.js'
 export { processReturn, getCreditNotePdf } from './returns.js'
 // expireStaleQuotes (onSchedule, scheduled.ts) is temporarily NOT exported:

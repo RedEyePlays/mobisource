@@ -6,7 +6,7 @@ import { receivePhoneBatch } from './phoneBatches.js'
 import { createSku, updateSku, deactivateSku, assignSkuNumbers } from './skus.js'
 import { createBuyer, updateBuyer } from './buyers.js'
 import { createSupplier, updateSupplier } from './suppliers.js'
-import { receiveBulkShipment, applyReceiptShipping } from './receiving.js'
+import { receiveBulkShipment, applyReceiptShipping, addOpeningStock } from './receiving.js'
 import { createOrder, confirmOrder, cancelOrder, addOrderCost } from './orders.js'
 import { adjustStock } from './inventory.js'
 import { getInvoicePdf } from './invoices.js'
@@ -58,6 +58,7 @@ const CASES: Case[] = [
   { name: 'createSupplier', fn: createSupplier, minimum: 'manager' },
   { name: 'updateSupplier', fn: updateSupplier, minimum: 'manager' },
   { name: 'receiveBulkShipment', fn: receiveBulkShipment, minimum: 'manager' },
+  { name: 'addOpeningStock', fn: addOpeningStock, minimum: 'manager' },
   { name: 'applyReceiptShipping', fn: applyReceiptShipping, minimum: 'manager' },
   { name: 'createOrder', fn: createOrder, minimum: 'staff' },
   { name: 'confirmOrder', fn: confirmOrder, minimum: 'staff' },
