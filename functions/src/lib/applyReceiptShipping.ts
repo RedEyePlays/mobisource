@@ -1,6 +1,7 @@
 import type { Firestore } from 'firebase-admin/firestore'
 import { FieldValue } from 'firebase-admin/firestore'
 import { allocateShipping } from './allocateShipping.js'
+import { receiptAmountToCAD, receiptNeedsFxRate } from './receiptCurrency.js'
 import { cents } from './types.js'
 import type { BulkReceipt, BulkStock, BulkStockCosts, Cents, PurchaseCurrency } from './types.js'
 
@@ -25,6 +26,8 @@ export interface ApplyReceiptShippingInput {
   receiptId?: unknown
   shipping?: ApplyShippingInput
   lineOverrides?: unknown
+  /** USD→CAD, only for a receipt that has no rate yet (a CAD invoice) when this shipping or an override is in USD. It then becomes the receipt's fxRate. Refused when the receipt already has one — a receipt has exactly one rate. */
+  fxRate?: unknown
 }
 
 interface ParsedOverride {
@@ -38,6 +41,7 @@ interface ParsedInput {
   shippingCurrency: PurchaseCurrency
   shippingTotal: Cents
   lineOverrides: ParsedOverride[]
+  fxRate: number | null
 }
 
 function parseInput(input: ApplyReceiptShippingInput): ParsedInput {
@@ -73,11 +77,15 @@ function parseInput(input: ApplyReceiptShippingInput): ParsedInput {
     shippingCurrency: input.shipping!.currency as PurchaseCurrency,
     shippingTotal: cents(input.shipping!.total as number),
     lineOverrides,
+    fxRate: input.fxRate == null ? null : parseRate(input.fxRate),
   }
 }
 
-function toCAD(amountCents: Cents, currency: PurchaseCurrency, fxRate: number): Cents {
-  return currency === 'CAD' ? amountCents : cents(Math.round(amountCents * fxRate))
+function parseRate(value: unknown): number {
+  if (!(typeof value === 'number' && Number.isFinite(value) && value > 0)) {
+    throw new Error('fxRate must be a positive number.')
+  }
+  return value
 }
 
 /**
@@ -95,7 +103,7 @@ export async function applyReceiptShipping(
   db: Firestore,
   rawInput: ApplyReceiptShippingInput,
 ): Promise<{ receiptId: string; totalDiscrepancyCAD: Cents }> {
-  const { receiptId, shippingCurrency, shippingTotal, lineOverrides } = parseInput(rawInput)
+  const { receiptId, shippingCurrency, shippingTotal, lineOverrides, fxRate: inputFxRate } = parseInput(rawInput)
   const overrideByCode = new Map(lineOverrides.map((o) => [o.skuCode, o]))
 
   return db.runTransaction(async (tx) => {
@@ -114,12 +122,26 @@ export async function applyReceiptShipping(
     const bulkStockCostsRefs = receipt.lines.map((line) => db.collection('bulkStockCosts').doc(line.skuCode))
     const bulkStockCostsSnaps = await Promise.all(bulkStockCostsRefs.map((ref) => tx.get(ref)))
 
-    const shippingTotalCAD = toCAD(shippingTotal, shippingCurrency, receipt.fxRate)
+    // One rate per receipt. Older receipts and USD invoices already have it;
+    // a CAD invoice gets one here only if this late bill involves USD.
+    const needsRate = receiptNeedsFxRate('CAD', [shippingCurrency, ...lineOverrides.map((o) => o.currency)])
+    let fxRate: number | null = receipt.fxRate ?? null
+    if (fxRate != null && inputFxRate != null) {
+      throw new Error(`This receipt already has an fxRate (${fxRate}); it can't be given another.`)
+    }
+    if (fxRate == null && needsRate) {
+      if (inputFxRate == null) {
+        throw new Error('fxRate is required — this receipt has no rate yet and the shipping involves USD.')
+      }
+      fxRate = inputFxRate
+    }
+
+    const shippingTotalCAD = receiptAmountToCAD(shippingTotal, shippingCurrency, fxRate)
     const overrideCADByCode = new Map<string, Cents>()
     for (const line of receipt.lines) {
       const override = overrideByCode.get(line.skuCode)
       if (override) {
-        overrideCADByCode.set(line.skuCode, toCAD(override.amount, override.currency, receipt.fxRate))
+        overrideCADByCode.set(line.skuCode, receiptAmountToCAD(override.amount, override.currency, fxRate))
       }
     }
     const allocations = allocateShipping(
@@ -174,6 +196,8 @@ export async function applyReceiptShipping(
     })
 
     tx.update(receiptRef, {
+      // Unchanged for any receipt that already had a rate.
+      fxRate,
       shippingStatus: 'applied',
       shippingCurrency,
       shippingTotal,

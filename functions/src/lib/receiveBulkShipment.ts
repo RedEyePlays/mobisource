@@ -1,17 +1,20 @@
 import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { FieldValue } from 'firebase-admin/firestore'
 import { allocateShipping } from './allocateShipping.js'
-import { supplierSkuMapId } from './supplierSkuMapId.js'
-import { cents } from './types.js'
+import { receiptAmountToCAD, receiptNeedsFxRate } from './receiptCurrency.js'
+import { supplierSkuMapLookupIds } from './supplierSkuMapId.js'
+import { cents, foreignCents } from './types.js'
 import type {
   BulkReceipt,
   BulkReceiptLine,
   BulkStock,
   BulkStockCosts,
   Cents,
+  ForeignCents,
   PurchaseCurrency,
   Sku,
   StockMovement,
+  Supplier,
   SupplierSkuMap,
 } from './types.js'
 
@@ -40,15 +43,21 @@ export interface ReceiveOverrideInput {
 
 export interface ReceiveLineInput {
   supplierSku?: unknown
+  /** Optional: omit it to resolve from the supplier's part-number mapping (supplierId key first, then the legacy name key). */
   skuCode?: unknown
   qty?: unknown
-  unitCostUSD?: unknown
+  /** The unit cost in the receipt's `currency`, in that currency's cents. */
+  unitCostOriginal?: unknown
   shippingOverride?: ReceiveOverrideInput | null
 }
 
 export interface ReceiveBulkShipmentInput {
-  supplier?: unknown
+  /** An active `suppliers/{supplierId}` (docs/SCHEMA.md §19). Its name is snapshotted onto the receipt. */
+  supplierId?: unknown
   invoiceRef?: unknown
+  /** The invoice currency — every line's unitCostOriginal is in it. */
+  currency?: unknown
+  /** USD→CAD. Required when anything on the receipt is in USD (a USD invoice, USD shipping or a USD override); ignored and stored as null otherwise. */
   fxRate?: unknown
   /** Null means shipping isn't known yet — post now, apply it later via applyReceiptShipping. */
   shipping?: ReceiveShippingInput | null
@@ -68,9 +77,10 @@ interface ParsedOverride {
 
 interface ParsedLine {
   supplierSku: string
+  /** '' until resolved from supplierSkuMap inside the transaction. */
   skuCode: string
   qty: number
-  unitCostUSD: Cents
+  unitCostOriginal: Cents | ForeignCents
   shippingOverride: ParsedOverride | null
 }
 
@@ -80,9 +90,10 @@ interface ParsedShipping {
 }
 
 interface ParsedInput {
-  supplier: string
+  supplierId: string
   invoiceRef: string
-  fxRate: number
+  currency: PurchaseCurrency
+  fxRate: number | null
   shipping: ParsedShipping | null
   lines: ParsedLine[]
   hstPaidCAD: Cents
@@ -100,68 +111,80 @@ function parseCurrencyAmount(raw: ReceiveShippingInput | ReceiveOverrideInput, a
 }
 
 function parseInput(input: ReceiveBulkShipmentInput): ParsedInput {
-  if (typeof input.supplier !== 'string' || !input.supplier.trim()) {
-    throw new Error('supplier is required.')
+  if (typeof input.supplierId !== 'string' || !input.supplierId.trim()) {
+    throw new Error('supplierId is required — pick the supplier from the Suppliers list.')
   }
   if (typeof input.invoiceRef !== 'string' || !input.invoiceRef.trim()) {
     throw new Error('invoiceRef is required.')
   }
-  if (!(typeof input.fxRate === 'number' && input.fxRate > 0)) {
-    throw new Error('fxRate must be a positive number.')
+  if (!isCurrency(input.currency)) {
+    throw new Error(`currency must be one of ${CURRENCIES.join(', ')}.`)
   }
+  const currency = input.currency
   if (!Array.isArray(input.lines) || input.lines.length === 0) {
     throw new Error('lines must be a non-empty array.')
   }
 
-  const seenSkuCodes = new Set<string>()
   const lines: ParsedLine[] = (input.lines as ReceiveLineInput[]).map((line) => {
-    if (typeof line.skuCode !== 'string' || !line.skuCode) {
-      throw new Error(`skuCode is required for supplierSku ${String(line.supplierSku)}.`)
-    }
-    if (seenSkuCodes.has(line.skuCode)) {
-      throw new Error(`Duplicate skuCode in lines: ${line.skuCode}`)
-    }
-    seenSkuCodes.add(line.skuCode)
-
     if (typeof line.supplierSku !== 'string' || !line.supplierSku.trim()) {
-      throw new Error(`supplierSku is required for ${line.skuCode}.`)
+      throw new Error(`supplierSku is required${typeof line.skuCode === 'string' && line.skuCode ? ` for ${line.skuCode}` : ''}.`)
     }
+    if (line.skuCode != null && typeof line.skuCode !== 'string') {
+      throw new Error(`skuCode for supplierSku ${line.supplierSku} must be a string.`)
+    }
+    const label = (line.skuCode as string | undefined) || line.supplierSku
     if (!Number.isInteger(line.qty) || (line.qty as number) <= 0) {
-      throw new Error(`qty for ${line.skuCode} must be a positive integer.`)
+      throw new Error(`qty for ${label} must be a positive integer.`)
     }
-    if (!Number.isInteger(line.unitCostUSD) || (line.unitCostUSD as number) < 0) {
-      throw new Error(`unitCostUSD for ${line.skuCode} must be a non-negative integer (cents).`)
+    if (!Number.isInteger(line.unitCostOriginal) || (line.unitCostOriginal as number) < 0) {
+      throw new Error(`unitCostOriginal for ${label} must be a non-negative integer (cents).`)
     }
+    const raw = line.unitCostOriginal as number
 
     return {
       supplierSku: line.supplierSku,
-      skuCode: line.skuCode,
+      skuCode: (line.skuCode as string | undefined) ?? '',
       qty: line.qty as number,
-      unitCostUSD: cents(line.unitCostUSD as number),
+      unitCostOriginal: currency === 'CAD' ? cents(raw) : foreignCents(raw),
       shippingOverride: line.shippingOverride
-        ? parseCurrencyAmount(line.shippingOverride, 'amount', `shippingOverride for ${line.skuCode}`)
+        ? parseCurrencyAmount(line.shippingOverride, 'amount', `shippingOverride for ${label}`)
         : null,
     }
   })
 
   const shipping = input.shipping ? parseCurrencyAmount(input.shipping, 'total', 'shipping') : null
 
+  // A rate is needed only if something on this receipt is in USD; a CAD
+  // invoice with CAD (or pending) shipping has no rate at all.
+  const needsRate = receiptNeedsFxRate(currency, [
+    shipping?.currency,
+    ...lines.map((l) => l.shippingOverride?.currency),
+  ])
+  let fxRate: number | null = null
+  if (needsRate) {
+    if (!(typeof input.fxRate === 'number' && Number.isFinite(input.fxRate) && input.fxRate > 0)) {
+      throw new Error(
+        currency === 'USD'
+          ? 'fxRate must be a positive number for a USD invoice.'
+          : 'fxRate must be a positive number — this receipt has shipping in USD.',
+      )
+    }
+    fxRate = input.fxRate
+  }
+
   if (input.hstPaidCAD != null && (!Number.isInteger(input.hstPaidCAD) || (input.hstPaidCAD as number) < 0)) {
     throw new Error('hstPaidCAD must be a non-negative integer (cents).')
   }
 
   return {
-    supplier: input.supplier,
+    supplierId: input.supplierId,
     invoiceRef: input.invoiceRef,
-    fxRate: input.fxRate,
+    currency,
+    fxRate,
     shipping: shipping ? { currency: shipping.currency, total: shipping.amount } : null,
     lines,
     hstPaidCAD: cents((input.hstPaidCAD as number) ?? 0),
   }
-}
-
-function toCAD(amountCents: Cents, currency: PurchaseCurrency, fxRate: number): Cents {
-  return currency === 'CAD' ? amountCents : cents(Math.round(amountCents * fxRate))
 }
 
 /**
@@ -177,11 +200,51 @@ export async function receiveBulkShipment(
   db: Firestore,
   rawInput: ReceiveBulkShipmentInput,
 ): Promise<{ receiptId: string }> {
-  const { supplier, invoiceRef, fxRate, shipping, lines, hstPaidCAD } = parseInput(rawInput)
+  const { supplierId, invoiceRef, currency, fxRate, shipping, lines, hstPaidCAD } = parseInput(rawInput)
 
   const receiptRef = db.collection('bulkReceipts').doc()
 
   return db.runTransaction(async (tx) => {
+    // --- Reads (all before any write). ---
+    const supplierSnap = await tx.get(db.collection('suppliers').doc(supplierId))
+    if (!supplierSnap.exists) {
+      throw new Error(`Supplier not found: ${supplierId}`)
+    }
+    const supplierDoc = supplierSnap.data() as Supplier
+    if (!supplierDoc.active) {
+      throw new Error(`${supplierDoc.name} is not an active supplier.`)
+    }
+    const supplier = supplierDoc.name
+
+    // Supplier part numbers (docs/SCHEMA.md §7): look up the supplierId key
+    // first, then the legacy key for this supplier's name. A line without a
+    // skuCode resolves from whichever exists; every line's mapping is then
+    // written under the supplierId key below, so a legacy-key hit is
+    // re-keyed in this same transaction. Legacy docs are never deleted.
+    const lookupIds = lines.map((line) => supplierSkuMapLookupIds(supplierId, supplier, line.supplierSku))
+    const currentMapSnaps = await Promise.all(
+      lookupIds.map((ids) => tx.get(db.collection('supplierSkuMap').doc(ids.current))),
+    )
+    const legacyMapSnaps = await Promise.all(
+      lookupIds.map((ids) => (ids.legacy ? tx.get(db.collection('supplierSkuMap').doc(ids.legacy)) : null)),
+    )
+    lines.forEach((line, i) => {
+      if (line.skuCode) return
+      const hit = currentMapSnaps[i].exists ? currentMapSnaps[i] : legacyMapSnaps[i]?.exists ? legacyMapSnaps[i] : null
+      if (!hit) {
+        throw new Error(`No SKU is mapped to ${supplier} part number ${line.supplierSku} — pick one.`)
+      }
+      line.skuCode = (hit.data() as SupplierSkuMap).skuCode
+    })
+
+    const seenSkuCodes = new Set<string>()
+    for (const line of lines) {
+      if (seenSkuCodes.has(line.skuCode)) {
+        throw new Error(`Duplicate skuCode in lines: ${line.skuCode}`)
+      }
+      seenSkuCodes.add(line.skuCode)
+    }
+
     const skuRefs = lines.map((line) => db.collection('skus').doc(line.skuCode))
     const skuSnaps = await Promise.all(skuRefs.map((ref) => tx.get(ref)))
     const bulkStockRefs = lines.map((line) => db.collection('bulkStock').doc(line.skuCode))
@@ -197,6 +260,11 @@ export async function receiveBulkShipment(
       if (!sku.active) {
         throw new Error(`${lines[i].skuCode} is not an active SKU.`)
       }
+      // A serialized SKU's stock is per-unit stockItems; bulk receiving
+      // can only ever add to bulkStock.
+      if (sku.trackingMode !== 'bulk') {
+        throw new Error(`${lines[i].skuCode} is tracked per unit, not in bulk — it can't be received by the box.`)
+      }
     })
 
     // Shipping allocation. Currency-normalize to CAD cents first (shipping
@@ -205,11 +273,14 @@ export async function receiveBulkShipment(
     let shippingTotalCAD: Cents | null = null
     let shippingAllocatedByCode = new Map<string, Cents>()
     if (shipping) {
-      shippingTotalCAD = toCAD(shipping.total, shipping.currency, fxRate)
+      shippingTotalCAD = receiptAmountToCAD(shipping.total, shipping.currency, fxRate)
       const overrideCADByCode = new Map<string, Cents>()
       for (const line of lines) {
         if (line.shippingOverride) {
-          overrideCADByCode.set(line.skuCode, toCAD(line.shippingOverride.amount, line.shippingOverride.currency, fxRate))
+          overrideCADByCode.set(
+            line.skuCode,
+            receiptAmountToCAD(line.shippingOverride.amount, line.shippingOverride.currency, fxRate),
+          )
         }
       }
       const allocations = allocateShipping(
@@ -226,21 +297,21 @@ export async function receiveBulkShipment(
     const receiptLines: BulkReceiptLine[] = []
 
     lines.forEach((line, i) => {
-      const unitCostCAD = cents(Math.round(line.unitCostUSD * fxRate))
+      const unitCostCAD = receiptAmountToCAD(line.unitCostOriginal, currency, fxRate)
       const shippingAllocatedCAD = shippingAllocatedByCode.get(line.skuCode) ?? cents(0)
       const landedCostCAD = cents(unitCostCAD + Math.round(shippingAllocatedCAD / line.qty))
 
       const overrideCurrency = line.shippingOverride?.currency ?? null
       const overrideAmount = line.shippingOverride?.amount ?? null
       const overrideAmountCAD = line.shippingOverride
-        ? toCAD(line.shippingOverride.amount, line.shippingOverride.currency, fxRate)
+        ? receiptAmountToCAD(line.shippingOverride.amount, line.shippingOverride.currency, fxRate)
         : null
 
       receiptLines.push({
         skuCode: line.skuCode,
         supplierSku: line.supplierSku,
         qty: line.qty,
-        unitCostUSD: line.unitCostUSD,
+        unitCostOriginal: line.unitCostOriginal,
         unitCostCAD,
         shippingOverrideCurrency: overrideCurrency,
         shippingOverrideAmount: overrideAmount,
@@ -251,8 +322,9 @@ export async function receiveBulkShipment(
         discrepancyCAD: null,
       })
 
-      const mapRef = db.collection('supplierSkuMap').doc(supplierSkuMapId(supplier, line.supplierSku))
+      const mapRef = db.collection('supplierSkuMap').doc(lookupIds[i].current)
       const mapping: WithFieldValue<SupplierSkuMap> = {
+        supplierId,
         supplier,
         supplierSku: line.supplierSku,
         skuCode: line.skuCode,
@@ -303,8 +375,10 @@ export async function receiveBulkShipment(
 
     const receipt: WithFieldValue<BulkReceipt> = {
       receiptId: receiptRef.id,
+      supplierId,
       supplier,
       invoiceRef,
+      currency,
       fxRate,
       receivedAt: FieldValue.serverTimestamp(),
       shippingStatus: shipping ? 'included' : 'pending',
