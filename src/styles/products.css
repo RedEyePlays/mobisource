@@ -1,0 +1,71 @@
+@reference "../index.css";
+
+/* Products (src/products/) — the catalog and its stock on one page. Tokens
+   only; layout follows the Inventory table in
+   docs/design/mobisource-ui-reference.html. */
+
+/* Row expand chevron */
+.expand-btn {
+  @apply grid h-6 w-6 place-items-center rounded-md text-ink-3 transition-transform hover:bg-panel-2 hover:text-ink;
+}
+.expand-btn-open {
+  @apply rotate-90 text-ink;
+}
+
+/* An open row and the detail row under it read as one block */
+.products-table tr.row-open > td {
+  @apply bg-panel-2;
+}
+.products-table tr.row-detail > td {
+  @apply border-b border-line-2 bg-panel-2 px-4 pt-1 pb-4;
+  height: auto;
+}
+.products-table tr.row-detail:hover > td {
+  @apply bg-panel-2;
+}
+
+/* Units table nested in an expanded row: same density, own panel */
+.units-table {
+  @apply overflow-hidden rounded-ctl border border-line bg-panel;
+}
+
+/* Phone: an expanded card's detail */
+.row-detail-phone {
+  @apply -mx-3 -mb-3 rounded-b-panel border-t border-line-2 bg-panel-2 p-3;
+}
+.unit-card {
+  @apply flex flex-col gap-1 rounded-ctl border border-line bg-panel px-2.5 py-2;
+}
+
+/* Bulk detail: key facts in a row, wrapping on a phone */
+.bulk-facts {
+  @apply flex flex-wrap gap-x-8 gap-y-2;
+}
+.bulk-facts p {
+  @apply flex flex-col gap-0.5;
+}
+.bulk-facts span {
+  @apply text-[11.5px] text-ink-3;
+}
+.bulk-facts b {
+  @apply text-[13px] font-medium text-ink;
+}
+.receive-list {
+  @apply divide-y divide-line-2 overflow-hidden rounded-ctl border border-line bg-panel;
+}
+.receive-list li {
+  @apply flex h-9 items-center gap-3 px-3 text-[13px];
+}
+
+/* Right-hand panel for New product / Edit / Opening stock; full screen on a phone */
+.side-panel {
+  @apply fixed inset-0 z-40 overflow-y-auto bg-bg shadow-2xl sm:inset-y-0 sm:right-0 sm:left-auto sm:w-[min(760px,92vw)] sm:border-l sm:border-line;
+}
+.side-panel-close {
+  @apply absolute top-3 right-3 z-10;
+}
+.side-panel .page-form,
+.side-panel .page,
+.side-panel .page-narrow {
+  @apply max-w-none pr-14;
+}
