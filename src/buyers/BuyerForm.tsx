@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
@@ -75,11 +76,11 @@ export default function BuyerForm({ buyer, onDone }: { buyer: Buyer | null; onDo
   }
 
   return (
-    <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
+    <div className="page-form">
       <PageHeader title={isEdit ? `Edit ${buyer!.name}` : 'New buyer'} />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <div className="card flex flex-col gap-4 p-4">
-          <p className="eyebrow">Identity</p>
+        <div className="form-panel form-grid">
+          <h3 className="panel-title sm:col-span-2">Identity</h3>
           <label className="field">
             Name
             <input {...field('name')} className="input" required />
@@ -102,8 +103,8 @@ export default function BuyerForm({ buyer, onDone }: { buyer: Buyer | null; onDo
           </label>
         </div>
 
-        <div className="card flex flex-col gap-4 p-4">
-          <p className="eyebrow">Pricing &amp; tax</p>
+        <div className="form-panel form-grid">
+          <h3 className="panel-title sm:col-span-2">Pricing &amp; tax</h3>
           <label className="field">
             Tier
             <select {...field('tier')} className="select">
@@ -152,11 +153,11 @@ export default function BuyerForm({ buyer, onDone }: { buyer: Buyer | null; onDo
 
         {error && <p className="banner-danger">{error}</p>}
 
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <button type="submit" disabled={submitting} className="btn-primary sm:flex-1">
+        <div className="form-actions">
+          <button type="submit" disabled={submitting} className="btn-primary">
             Save
           </button>
-          <button type="button" onClick={onDone} className="btn-secondary sm:flex-1">
+          <button type="button" onClick={onDone} className="btn-secondary">
             Cancel
           </button>
         </div>

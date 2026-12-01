@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useMemo } from 'react'
 import { yieldRateByModel } from './aggregations'
 import DataList from '../components/DataList'
@@ -20,7 +21,7 @@ export default function YieldReport({ stockItems, skus }: { stockItems: StockIte
       key: 'modelCode',
       header: 'Model code',
       cardSubtitle: true,
-      cell: (row) => <span className="font-mono text-xs">{row.model}</span>,
+      cell: (row) => <span className="font-mono text-[12px]">{row.model}</span>,
     },
     { key: 'created', header: 'Created', cell: (row) => row.totalCreated },
     { key: 'scrapped', header: 'Scrapped', cell: (row) => row.scrapped },

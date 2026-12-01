@@ -1,0 +1,29 @@
+@reference "../index.css";
+
+/* Screen-level layout shared by the non-shell screens: one content
+   padding (reference: 20px 24px desktop, 16px phone), a wider form column
+   so .form-grid can go two-up, and a tab bar that sits in the content. */
+.page {
+  @apply px-4 py-4 sm:px-6 sm:py-5;
+}
+.page-form {
+  @apply flex max-w-3xl flex-col gap-4 px-4 py-4 sm:px-6 sm:py-5;
+}
+.page-narrow {
+  @apply flex max-w-xl flex-col gap-4 px-4 py-4 sm:px-6 sm:py-5;
+}
+.tab-bar {
+  @apply mb-4 flex gap-5 overflow-x-auto border-b border-line;
+}
+.form-actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+.panel-sub {
+  @apply mt-0.5 text-[12px] text-ink-3;
+}
+.kv {
+  @apply flex items-baseline justify-between gap-3 py-1 text-[13px];
+}
+.kv > span:first-child {
+  @apply text-ink-2;
+}

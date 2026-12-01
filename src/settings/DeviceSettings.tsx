@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import { getPrinterSettings, setPrinterSettings } from '../printing/printerSettings'
 import { printHarvestedLabel } from '../printing/printClient'
@@ -34,8 +35,8 @@ export default function DeviceSettings() {
   }
 
   return (
-    <div className="mx-auto max-w-lg p-4 sm:p-6">
-      <p className="text-muted mb-4 text-sm">
+    <div className="page-form">
+      <p className="text-muted mb-4 text-[13px]">
         This bench's own print setup — stored on this device only, not shared with other registers.
       </p>
 
@@ -45,7 +46,7 @@ export default function DeviceSettings() {
 
       <div className="flex flex-col gap-3">
         <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Print service URL</span>
+          <span className="text-[13px] font-medium">Print service URL</span>
           <input
             className="input"
             placeholder="http://localhost:9100"
@@ -54,7 +55,7 @@ export default function DeviceSettings() {
           />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Label DPI</span>
+          <span className="text-[13px] font-medium">Label DPI</span>
           <select
             className="select"
             value={settings.dpi}

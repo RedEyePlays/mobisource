@@ -1,3 +1,4 @@
+import 'styles/screens.css'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { signInWithEmailAndPassword } from 'firebase/auth'
@@ -28,7 +29,7 @@ export default function SignIn() {
   return (
     <div className="surface-page flex items-center justify-center p-6">
       <form onSubmit={handleSubmit} className="flex w-full max-w-sm flex-col gap-4">
-        <h1 className="page-title mb-2 text-center text-2xl">MobiSource</h1>
+        <h1 className="page-title mb-2 text-center text-[18px]">MobiSource</h1>
         <input
           type="email"
           placeholder="Email"

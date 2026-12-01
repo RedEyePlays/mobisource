@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { collection, getDocs, orderBy, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -57,7 +58,7 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
   }
 
   return (
-    <div className="p-4 sm:p-6">
+    <div className="page">
       <PageHeader
         title="Phone batches"
         action={
@@ -98,7 +99,7 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
                   <div className="truncate font-medium">
                     {formatDate(batch.purchaseDate.toDate())} · {batch.supplierName}
                   </div>
-                  <div className="text-muted text-sm">
+                  <div className="text-muted text-[13px]">
                     {batch.phoneCount} {batch.phoneCount === 1 ? 'phone' : 'phones'}
                     {batch.currency === 'USD' &&
                       costsByBatchId[batch.batchId] &&
@@ -120,7 +121,7 @@ export default function PhoneBatchList({ onCreate }: { onCreate: () => void }) {
                       <div key={donor.id} className="data-card-row">
                         <span className="min-w-0 truncate">
                           {modelLabel(donor.model)}
-                          <span className="text-muted ml-2 text-xs">
+                          <span className="text-muted ml-2 text-[12px]">
                             {donor.imei || donor.imeiBlankReason} · Grade {donor.condition}
                           </span>
                         </span>

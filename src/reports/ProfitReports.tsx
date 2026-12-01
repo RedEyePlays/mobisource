@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useMemo, useState } from 'react'
 import DataList from '../components/DataList'
 import type { DataListColumn } from '../components/DataList'
@@ -234,11 +235,11 @@ export default function ProfitReports({ tab }: { tab: ProfitTab }) {
   const filter = (
     <div className="mb-4 flex flex-wrap items-end gap-3">
       <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">{isSaleView ? 'Sold from' : 'Bought from'}</span>
+        <span className="text-[13px] font-medium">{isSaleView ? 'Sold from' : 'Bought from'}</span>
         <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input" />
       </label>
       <label className="flex flex-col gap-1">
-        <span className="text-sm font-medium">to</span>
+        <span className="text-[13px] font-medium">to</span>
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="input" />
       </label>
       {(from || to) && (
@@ -246,7 +247,7 @@ export default function ProfitReports({ tab }: { tab: ProfitTab }) {
           All time
         </button>
       )}
-      <p className="text-muted w-full text-xs">
+      <p className="text-muted w-full text-[12px]">
         {isSaleView
           ? 'Filtered by sale (confirm) date.'
           : 'Filtered by purchase date. Every sale of those phones’ parts counts, whenever it happened.'}
@@ -255,7 +256,7 @@ export default function ProfitReports({ tab }: { tab: ProfitTab }) {
   )
 
   const labourNote = showLabour ? (
-    <p className="text-muted mb-4 text-sm">
+    <p className="text-muted mb-4 text-[13px]">
       Teardown labour of <Money amount={lookups!.labourPerPhone} size="sm" /> per torn-down phone (Settings → Tax &amp;
       Sales) is shown as its own column and only subtracted in “Profit after labour”. It never changes a stored number;
       changing the setting re-labels these reports the next time they open.
@@ -263,7 +264,7 @@ export default function ProfitReports({ tab }: { tab: ProfitTab }) {
   ) : null
 
   const shelfNote = (
-    <p className="text-muted mb-4 text-sm">
+    <p className="text-muted mb-4 text-[13px]">
       “Still on shelf” is unsold parts at their allocated cost — not profit and not a loss. A phone bought last week with
       nothing sold yet shows a negative realized profit with its cost still on the shelf beside it.
     </p>
@@ -312,7 +313,7 @@ export default function ProfitReports({ tab }: { tab: ProfitTab }) {
     return (
       <>
         {filter}
-        <p className="text-muted mb-4 text-sm">
+        <p className="text-muted mb-4 text-[13px]">
           Every confirmed sale, serialized parts and bulk/accessory lines alike, after returns and each line’s share of its
           order’s shipping, courier and fees. Country is the one frozen on the order at confirm; rows marked “Estimated”
           include older orders that predate that snapshot and use the buyer’s current country instead.
@@ -362,7 +363,7 @@ export default function ProfitReports({ tab }: { tab: ProfitTab }) {
           />
         )}
         <Table title="Where every part went" csvName={`profit-phone-${donorId}-parts.csv`} columns={partCols} rows={parts} getRowKey={(r) => r.itemId} />
-        <p className="text-muted text-sm">
+        <p className="text-muted text-[13px]">
           Sale price, buyer and date are the part’s latest sale; Refunded is every refund against any of its sales. Net
           is what it brought in after refunds, minus its share of its orders’ sale costs and its allocated cost, once the
           part has left the shelf for good. A part returned and restocked is back on the shelf, so it has no net yet.
@@ -430,7 +431,7 @@ export default function ProfitReports({ tab }: { tab: ProfitTab }) {
         {labourNote}
         {shelfNote}
         <Table csvName="profit-by-model-grade.csv" columns={groupColumns('Model · grade', showLabour)} rows={modelGrades} getRowKey={(r) => r.key} />
-        <p className="text-muted text-sm">
+        <p className="text-muted text-[13px]">
           Recovered % is pooled — Σ revenue ÷ Σ cost for every phone in the group — never an average of each phone’s own
           ratio, so one cheap phone with a lucky sale can’t skew the answer.
         </p>
@@ -453,7 +454,7 @@ export default function ProfitReports({ tab }: { tab: ProfitTab }) {
         openLabel="Batches"
       />
       <TotalLine row={totalRow(rows)} showLabour={showLabour} />
-      <p className="text-muted text-sm">
+      <p className="text-muted text-[13px]">
         Phones only. Bulk aftermarket stock has no lot tracking (one average cost per SKU) and a bulk receipt’s supplier is
         free text, not a link to a supplier, so there is no honest per-supplier profit for it — it isn’t included here.
         Bulk and accessory sales do appear under Local vs export.
@@ -475,7 +476,7 @@ function phoneColumns(showLabour: boolean): ReportColumn<PhoneProfitRow>[] {
 
 function TotalLine({ row, showLabour }: { row: ProfitGroupRow; showLabour: boolean }) {
   return (
-    <div className="card mb-4 flex flex-wrap gap-x-6 gap-y-1 p-3 text-sm">
+    <div className="card mb-4 flex flex-wrap gap-x-6 gap-y-1 p-3 text-[13px]">
       <span className="font-medium">Total · {row.phones} phones</span>
       <span>Cost <Money amount={row.cost} size="sm" /></span>
       <span>Revenue <Money amount={row.revenue} size="sm" /></span>

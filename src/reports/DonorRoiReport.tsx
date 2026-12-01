@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useMemo } from 'react'
 import { donorRoiByModel } from './aggregations'
 import DataList from '../components/DataList'
@@ -52,7 +53,7 @@ export default function DonorRoiReport({ donors, stockItems }: { donors: DonorWi
       key: 'donorId',
       header: 'Donor id',
       cardSubtitle: true,
-      cell: (row) => <span className="font-mono text-xs">{shortId(row.donorId)}</span>,
+      cell: (row) => <span className="font-mono text-[12px]">{shortId(row.donorId)}</span>,
     },
     {
       key: 'parts',

@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
@@ -69,11 +70,11 @@ export default function SupplierForm({ supplier, onDone }: { supplier: Supplier 
   }
 
   return (
-    <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
+    <div className="page-form">
       <PageHeader title={isEdit ? `Edit ${supplier!.name}` : 'New supplier'} />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <div className="card flex flex-col gap-4 p-4">
-          <p className="eyebrow">Identity</p>
+        <div className="form-panel form-grid">
+          <h3 className="panel-title sm:col-span-2">Identity</h3>
           <label className="field">
             Name
             <input {...field('name')} className="input" required />
@@ -85,8 +86,8 @@ export default function SupplierForm({ supplier, onDone }: { supplier: Supplier 
           </label>
         </div>
 
-        <div className="card flex flex-col gap-4 p-4">
-          <p className="eyebrow">Contact</p>
+        <div className="form-panel form-grid">
+          <h3 className="panel-title sm:col-span-2">Contact</h3>
           <label className="field">
             Phone
             <input {...field('phone')} type="tel" className="input" />
@@ -97,14 +98,14 @@ export default function SupplierForm({ supplier, onDone }: { supplier: Supplier 
             <input {...field('email')} type="email" className="input" />
           </label>
 
-          <label className="field">
+          <label className="field sm:col-span-2">
             Notes
             <textarea {...field('notes')} className="input" rows={3} />
           </label>
         </div>
 
         {isEdit && (
-          <label className="flex items-center gap-2 text-sm font-medium text-ink-2">
+          <label className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
             <input
               type="checkbox"
               checked={form.active}
@@ -117,11 +118,11 @@ export default function SupplierForm({ supplier, onDone }: { supplier: Supplier 
 
         {error && <p className="banner-danger">{error}</p>}
 
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <button type="submit" disabled={submitting} className="btn-primary sm:flex-1">
+        <div className="form-actions">
+          <button type="submit" disabled={submitting} className="btn-primary">
             Save
           </button>
-          <button type="button" onClick={onDone} className="btn-secondary sm:flex-1">
+          <button type="button" onClick={onDone} className="btn-secondary">
             Cancel
           </button>
         </div>

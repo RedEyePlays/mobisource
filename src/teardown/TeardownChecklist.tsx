@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useMemo, useState } from 'react'
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
@@ -233,7 +234,7 @@ export default function TeardownChecklist({
   if (loading) {
     return (
       <div className="mx-auto max-w-lg p-4">
-        <p className="text-lg">Loading teardown profile…</p>
+        <p className="text-[15px]">Loading teardown profile…</p>
       </div>
     )
   }
@@ -241,8 +242,8 @@ export default function TeardownChecklist({
   if (loadError || !profile) {
     return (
       <div className="mx-auto max-w-lg p-4">
-        <p className="text-danger mb-4 text-lg">{loadError}</p>
-        <button onClick={onBack} className="btn-secondary btn-block py-4 text-lg">
+        <p className="text-danger mb-4 text-[15px]">{loadError}</p>
+        <button onClick={onBack} className="btn-secondary btn-block py-4 text-[15px]">
           Back to search
         </button>
       </div>
@@ -254,7 +255,7 @@ export default function TeardownChecklist({
       <button onClick={onBack} className="text-muted mb-2">
         ← Back to search
       </button>
-      <h2 className="page-title text-2xl">{modelLabel(donor.model)}</h2>
+      <h2 className="page-title text-[18px]">{modelLabel(donor.model)}</h2>
       <p className="text-muted mb-4">
         {donor.imei || `IMEI blank — ${donor.imeiBlankReason}`} · Condition {donor.condition}
         {showCost && <> · {formatMoney(donorCost)}</>}
@@ -307,7 +308,7 @@ export default function TeardownChecklist({
                     className="card active:bg-panel-2 px-3 py-3 text-left"
                   >
                     <div className="font-medium">{sku.partType ? partTypeLabel(sku.partType) : sku.skuCode}</div>
-                    <div className="text-muted font-mono text-sm">{sku.skuCode}</div>
+                    <div className="text-muted font-mono text-[13px]">{sku.skuCode}</div>
                   </button>
                 ))}
               </div>
@@ -346,14 +347,14 @@ export default function TeardownChecklist({
       {!printWarning && (
         <div className="action-bar">
           <div className="mx-auto max-w-lg">
-            <button onClick={handleConfirm} disabled={!canConfirm} className="btn-primary btn-block text-lg">
+            <button onClick={handleConfirm} disabled={!canConfirm} className="btn-primary btn-block text-[15px]">
               {submitting ? 'Confirming…' : 'Confirm teardown'}
             </button>
             {harvestedSkuCodes.length === 0 && (
-              <p className="text-muted mt-2 text-center text-sm">Mark at least one part harvested to continue.</p>
+              <p className="text-muted mt-2 text-center text-[13px]">Mark at least one part harvested to continue.</p>
             )}
             {scrappedMissingReason && (
-              <p className="text-danger mt-2 text-center text-sm">Every scrapped part needs a reason.</p>
+              <p className="text-danger mt-2 text-center text-[13px]">Every scrapped part needs a reason.</p>
             )}
           </div>
         </div>

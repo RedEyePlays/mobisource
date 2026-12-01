@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
@@ -100,9 +101,12 @@ export default function DonorForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
+    <div className="page-form">
       <PageHeader title="Intake donor" />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <section className="form-panel">
+          <h3 className="panel-title mb-3">Phone</h3>
+          <div className="form-grid">
         <label className="field">
           Model
           <input {...field('model')} className="input" placeholder="IP14P" required />
@@ -120,6 +124,22 @@ export default function DonorForm({ onDone }: { onDone: () => void }) {
           </label>
         )}
 
+        <label className="field">
+          Condition (donor grade)
+          <select {...field('condition')} className="select">
+            {CONDITIONS.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+          </div>
+        </section>
+
+        <section className="form-panel">
+          <h3 className="panel-title mb-3">Purchase</h3>
+          <div className="form-grid">
         <label className="field">
           Purchase cost
           <input
@@ -180,16 +200,8 @@ export default function DonorForm({ onDone }: { onDone: () => void }) {
           </select>
         </label>
 
-        <label className="field">
-          Condition (donor grade)
-          <select {...field('condition')} className="select">
-            {CONDITIONS.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
+          </div>
+        </section>
 
         {error && <p className="banner-danger">{error}</p>}
 
@@ -202,11 +214,11 @@ export default function DonorForm({ onDone }: { onDone: () => void }) {
           </div>
         )}
 
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-          <button type="submit" disabled={submitting} className="btn-primary sm:flex-1">
+        <div className="form-actions">
+          <button type="submit" disabled={submitting} className="btn-primary">
             Save
           </button>
-          <button type="button" onClick={onDone} className="btn-secondary sm:flex-1">
+          <button type="button" onClick={onDone} className="btn-secondary">
             Cancel
           </button>
         </div>

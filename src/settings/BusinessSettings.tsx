@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useState } from 'react'
 import { doc, getDoc } from 'firebase/firestore'
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
@@ -86,8 +87,8 @@ export default function BusinessSettings() {
   }
 
   return (
-    <div className="mx-auto max-w-lg p-4 sm:p-6">
-      <p className="text-muted mb-4 text-sm">
+    <div className="page-form">
+      <p className="text-muted mb-4 text-[13px]">
         Shown on invoices, credit notes and receipts from the next one issued — an already-issued document keeps its
         own frozen copy of these details.
       </p>
@@ -97,7 +98,7 @@ export default function BusinessSettings() {
 
       <div className="flex flex-col gap-3">
         <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Legal name</span>
+          <span className="text-[13px] font-medium">Legal name</span>
           <input
             className="input"
             value={form.legalName}
@@ -105,19 +106,19 @@ export default function BusinessSettings() {
           />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Address</span>
+          <span className="text-[13px] font-medium">Address</span>
           <input className="input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Phone</span>
+          <span className="text-[13px] font-medium">Phone</span>
           <input className="input" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Email</span>
+          <span className="text-[13px] font-medium">Email</span>
           <input className="input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         </label>
         <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium">HST number</span>
+          <span className="text-[13px] font-medium">HST number</span>
           <input
             className="input"
             value={form.hstNumber}
@@ -126,7 +127,7 @@ export default function BusinessSettings() {
         </label>
 
         <div className="flex flex-col gap-1">
-          <span className="text-sm font-medium">Logo (PNG or JPEG, under 100 KB)</span>
+          <span className="text-[13px] font-medium">Logo (PNG or JPEG, under 100 KB)</span>
           {form.logoUrl && !logoFile && (
             <img src={form.logoUrl} alt="Current logo" className="h-16 w-auto rounded border border-line object-contain" />
           )}
@@ -136,7 +137,7 @@ export default function BusinessSettings() {
             onChange={(e) => handleLogoChange(e.target.files?.[0] ?? null)}
             className="input"
           />
-          {logoError && <p className="text-danger text-sm">{logoError}</p>}
+          {logoError && <p className="text-danger text-[13px]">{logoError}</p>}
         </div>
 
         <button onClick={() => void handleSave()} disabled={saving || !!logoError} className="btn-primary btn-block mt-2">

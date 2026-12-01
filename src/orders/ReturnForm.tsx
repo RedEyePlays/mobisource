@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useMemo, useState } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
@@ -117,19 +118,19 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
 
   if (result) {
     return (
-      <div className="mx-auto max-w-lg p-4 sm:p-6">
+      <div className="page-form">
         <PageHeader title="Return processed" />
         <div className="card mb-4 flex flex-col gap-3 p-4">
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Credit note</span>
+            <span className="text-muted text-[13px]">Credit note</span>
             <span className="num-md">#{result.creditNoteNumber}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Subtotal credited</span>
+            <span className="text-muted text-[13px]">Subtotal credited</span>
             <Money amount={result.subtotal} size="md" />
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-muted text-sm">Tax reversed</span>
+            <span className="text-muted text-[13px]">Tax reversed</span>
             <Money amount={result.tax} size="md" />
           </div>
           <div className="flex items-center justify-between border-t border-line pt-3">
@@ -153,7 +154,7 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
   }
 
   return (
-    <div className="mx-auto max-w-2xl p-4 sm:p-6">
+    <div className="page-form">
       <PageHeader title="Process a return" subtitle={`Order ${orderLabel(order.orderId)}`} />
 
       <div className="table-wrap mb-4">
@@ -173,9 +174,9 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
               const state = lineState[key]
               return (
                 <tr key={key}>
-                  <td className="font-mono text-sm">
+                  <td className="font-mono text-[13px]">
                     {line.skuCode}
-                    {line.itemId && <div className="text-muted text-xs">{line.itemId}</div>}
+                    {line.itemId && <div className="text-muted text-[12px]">{line.itemId}</div>}
                   </td>
                   <td>{line.qty}</td>
                   <td>
@@ -185,14 +186,14 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
                       max={line.qty}
                       value={state.qty}
                       onChange={(e) => updateLine(key, { qty: Math.max(0, Math.min(line.qty, Number(e.target.value))) })}
-                      className="input min-h-9 w-20 py-1 text-sm"
+                      className="input w-20"
                     />
                   </td>
                   <td>
                     <select
                       value={state.reason}
                       onChange={(e) => updateLine(key, { reason: e.target.value as ReturnReason })}
-                      className="select min-h-9 py-1 text-sm"
+                      className="select"
                       disabled={state.qty === 0}
                     >
                       {REASONS.map((r) => (
@@ -206,7 +207,7 @@ export default function ReturnForm({ order, onDone }: { order: SalesOrder; onDon
                     <select
                       value={state.disposition}
                       onChange={(e) => updateLine(key, { disposition: e.target.value as ReturnDisposition })}
-                      className="select min-h-9 py-1 text-sm"
+                      className="select"
                       disabled={state.qty === 0}
                     >
                       {DISPOSITIONS.map((d) => (

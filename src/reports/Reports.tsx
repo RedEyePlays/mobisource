@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useMemo, useState } from 'react'
 import { collection, collectionGroup, getDocs } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -171,7 +172,7 @@ export default function Reports() {
   }, [refreshKey, legacyRequested])
 
   return (
-    <div className="p-4 sm:p-6">
+    <div className="page">
       <PageHeader
         title="Reports"
         action={

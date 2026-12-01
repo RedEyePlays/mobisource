@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
@@ -222,14 +223,14 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
   }
 
   return (
-    <div className="p-4 sm:p-6 md:mx-auto md:max-w-md">
+    <div className="page-form">
       <PageHeader
         title={isEdit ? `Edit ${skuLabel(sku!)}` : 'New SKU'}
         subtitle={isEdit && sku ? `#${sku.skuNumber ?? '—'} · ${sku.skuCode}` : undefined}
       />
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <div className="card flex flex-col gap-4 p-4">
-          <p className="eyebrow">Identity</p>
+        <div className="form-panel form-grid">
+          <h3 className="panel-title sm:col-span-2">Identity</h3>
 
           <label className="field">
             Kind
@@ -345,14 +346,14 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
           )}
 
           {isEdit && (
-            <p className="text-muted text-sm">
+            <p className="text-muted text-[13px]">
               Identity fields are locked — create a new SKU to change them.
             </p>
           )}
         </div>
 
-        <div className="card flex flex-col gap-4 p-4">
-          <p className="eyebrow">Pricing</p>
+        <div className="form-panel form-grid">
+          <h3 className="panel-title sm:col-span-2">Pricing</h3>
 
           <label className="field">
             Retail price
@@ -375,9 +376,9 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
           </label>
         </div>
 
-        <div className="card flex flex-col gap-3 p-4">
-          <p className="eyebrow">Flags</p>
-          <label className="flex items-center gap-2 text-sm">
+        <div className="form-panel form-grid">
+          <h3 className="panel-title sm:col-span-2">Flags</h3>
+          <label className="flex items-center gap-2 text-[13px]">
             <input
               type="checkbox"
               checked={form.quickAdd}
@@ -391,9 +392,9 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
         {error && <p className="banner-danger">{error}</p>}
 
         {savedSku && (
-          <div className="card flex flex-col gap-3 p-4">
-            <p className="eyebrow">Saved — #{savedSku.skuNumber} · {savedSku.skuCode}</p>
-            <label className="flex items-center gap-2 text-sm">
+          <div className="form-panel form-grid">
+            <h3 className="panel-title sm:col-span-2">Saved — #{savedSku.skuNumber} · {savedSku.skuCode}</h3>
+            <label className="flex items-center gap-2 text-[13px]">
               <input
                 type="checkbox"
                 checked={printShowPrice}
@@ -417,24 +418,24 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
               <button type="button" onClick={handlePrintSaved} disabled={printing} className="btn-secondary btn-sm">
                 {printing ? 'Printing…' : 'Print label'}
               </button>
-              {printStatus === 'ok' && <span className="text-xs text-ok-ink">Printed</span>}
-              {printStatus === 'error' && <span className="text-danger text-xs">Failed to print</span>}
+              {printStatus === 'ok' && <span className="text-[12px] text-ok-ink">Printed</span>}
+              {printStatus === 'error' && <span className="text-danger text-[12px]">Failed to print</span>}
             </div>
           </div>
         )}
 
-        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        <div className="form-actions">
           {!savedSku ? (
             <>
-              <button type="submit" disabled={submitting} className="btn-primary sm:flex-1">
+              <button type="submit" disabled={submitting} className="btn-primary">
                 Save
               </button>
-              <button type="button" onClick={onDone} className="btn-secondary sm:flex-1">
+              <button type="button" onClick={onDone} className="btn-secondary">
                 Cancel
               </button>
             </>
           ) : (
-            <button type="button" onClick={onDone} className="btn-primary sm:flex-1">
+            <button type="button" onClick={onDone} className="btn-primary">
               Done
             </button>
           )}

@@ -1,3 +1,4 @@
+import '../styles/screens.css'
 import { useEffect, useMemo, useState } from 'react'
 import { collection, getDocs, query, where } from 'firebase/firestore'
 import { db } from '../firebase'
@@ -55,16 +56,16 @@ export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => 
         onChange={(e) => setSearch(e.target.value)}
         placeholder="Search by IMEI or model"
         autoFocus
-        className="input mb-4 py-4 text-lg"
+        className="input mb-4 py-4 text-[15px]"
       />
 
       {loading ? (
-        <div className="loading-state text-lg">
+        <div className="loading-state text-[15px]">
           <span className="spinner" />
           Loading…
         </div>
       ) : filtered.length === 0 ? (
-        <p className="text-muted text-lg">
+        <p className="text-muted text-[15px]">
           {donors.length === 0 ? 'No intact donors to tear down.' : 'No donors match that search.'}
         </p>
       ) : (
@@ -76,7 +77,7 @@ export default function DonorSearch({ onSelect }: { onSelect: (donor: Donor) => 
               className="card active:bg-panel-2 w-full px-4 py-4 text-left"
             >
               <div className="flex items-center justify-between">
-                <span className="text-lg font-semibold">{modelLabel(donor.model)}</span>
+                <span className="text-[15px] font-semibold">{modelLabel(donor.model)}</span>
                 {showCost && <Money amount={costsByDonorId[donor.id]?.purchaseCost ?? (0 as Cents)} size="lg" />}
               </div>
               <div className="text-muted mt-1">{donor.imei || `IMEI blank — ${donor.imeiBlankReason}`}</div>
