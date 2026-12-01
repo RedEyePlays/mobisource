@@ -220,7 +220,10 @@ export interface BulkReceiptLine {
   skuCode: string
   supplierSku: string
   qty: number
-  unitCostUSD: Cents
+  /** docs/SCHEMA.md §7 — unit cost as entered, in the receipt's currency. Absent on older lines; read via receiptLineOriginalCost, never directly. */
+  unitCostOriginal?: number
+  /** LEGACY — only on lines from before receipts had a currency (all USD). Read only via receiptLineOriginalCost. */
+  unitCostUSD?: Cents
   unitCostCAD: Cents
   shippingOverrideCurrency: PurchaseCurrency | null
   shippingOverrideAmount: Cents | null
@@ -233,9 +236,15 @@ export interface BulkReceiptLine {
 
 export interface BulkReceipt {
   receiptId: string
+  /** docs/SCHEMA.md §7 — absent on receipts from before receiving picked from the Suppliers list. */
+  supplierId?: string
+  /** Name snapshot (receipts with a supplierId) or the free text typed then (older receipts). */
   supplier: string
   invoiceRef: string
-  fxRate: number
+  /** Absent on older receipts, which were all USD — read via receiptCurrency(). */
+  currency?: PurchaseCurrency
+  /** null only when nothing on the receipt is in USD. */
+  fxRate: number | null
   receivedAt: Timestamp
   shippingStatus: ReceiptShippingStatus
   shippingCurrency: PurchaseCurrency | null
@@ -248,6 +257,8 @@ export interface BulkReceipt {
 }
 
 export interface SupplierSkuMap {
+  /** Set on supplierId-keyed mappings; absent on legacy name-keyed ones. */
+  supplierId?: string
   supplier: string
   supplierSku: string
   skuCode: string
