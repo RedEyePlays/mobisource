@@ -1,5 +1,5 @@
-import { isAtLeast } from './AuthContext'
-import type { Role } from './AuthContext'
+import { isAtLeast } from './roles'
+import type { Role } from './roles'
 
 /**
  * docs/SCHEMA.md §22 — the minimum role for each nav section that isn't
