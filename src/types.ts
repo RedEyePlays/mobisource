@@ -325,6 +325,8 @@ export interface SalesOrder {
   tax: Cents
   taxRateBps: number
   taxStatus: BuyerTaxStatus
+  /** docs/SCHEMA.md §23 — frozen at confirm. Missing on older orders; reports fall back to the buyer's current country, marked estimated. */
+  buyerCountry?: string
   total: Cents
   status: SalesOrderStatus
   createdAt: Timestamp
@@ -445,6 +447,8 @@ export interface BusinessConfig {
 export interface SalesConfig {
   staffDiscountLimitPct: number
   defaultUsdCadRate: number | null
+  /** docs/SCHEMA.md §23 — report-time only, cents; missing reads as 0. */
+  teardownLabourPerPhone?: Cents
 }
 
 export interface StockMovement {

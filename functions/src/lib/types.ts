@@ -445,6 +445,8 @@ export interface SalesOrder {
   taxRateBps: number
   /** The buyer's taxStatus as of confirm time, snapshotted for the same reason as taxRateBps. */
   taxStatus: BuyerTaxStatus
+  /** docs/SCHEMA.md §23 — the buyer's country (ISO alpha-2) as of confirm, frozen like taxStatus so correcting a buyer's country later never moves a past sale between local and export. Absent on an order confirmed before this field existed (and on a still-'quoted' order) — reports fall back to the buyer's current country and mark the row estimated. */
+  buyerCountry?: string
   total: Cents
   status: SalesOrderStatus
   createdAt: Timestamp
@@ -581,6 +583,8 @@ export interface TaxConfig {
 export interface SalesConfig {
   staffDiscountLimitPct: number
   defaultUsdCadRate: number | null
+  /** docs/SCHEMA.md §23 — report-time labour charge per torn-down phone, cents, default 0. Missing on a doc written before it existed (reads as 0). Never stored on, or subtracted from, any other number. */
+  teardownLabourPerPhone?: Cents
 }
 
 /** `config/business` — shown on invoices (docs/SCHEMA.md §11). */
