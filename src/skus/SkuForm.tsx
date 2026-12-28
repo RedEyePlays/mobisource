@@ -4,10 +4,10 @@ import type { ChangeEvent, FormEvent } from 'react'
 import { httpsCallable } from 'firebase/functions'
 import { functions } from '../firebase'
 import PageHeader from '../components/PageHeader'
-import { partTypeLabel, accessoryCategoryLabel, formatDate, gradeLabel, skuLabel } from '../lib/labels'
+import { partTypeLabel, accessoryCategoryLabel, formatDate, gradeLabel, skuLabel, sourceFromGrade } from '../lib/labels'
 import { defaultShowPrice, printBulkLabels } from '../printing/printClient'
 import { cents } from '../types'
-import type { AccessoryCategory, Cents, Grade, PartType, Sku, SkuKind, Source, TrackingMode } from '../types'
+import type { AccessoryCategory, Cents, Grade, PartType, Sku, SkuKind, TrackingMode } from '../types'
 
 /** Just enough of the saved SKU to build its label — assembled from the
  * form/callable-result rather than refetched from Firestore, since every
@@ -32,8 +32,8 @@ const PART_TYPES: readonly PartType[] = [
   'SCRN', 'LOGIC', 'HOUSASM', 'HOUS', 'BGLS', 'BATT', 'CAMR', 'CAMF',
   'CHRG', 'NFC', 'SPKR', 'EARP', 'PROX', 'FLSH', 'TAPT',
 ]
-const GRADES: readonly Grade[] = ['A', 'B', 'C', 'N']
-const SOURCES: readonly Source[] = ['PULL', 'AFT', 'OEM']
+// Pulls first, then aftermarket, then OEM — the grade also says the source.
+const GRADES: readonly Grade[] = ['A', 'B', 'C', 'N', 'INC', 'OLED', 'OEM']
 const TRACKING_MODES: readonly TrackingMode[] = ['serialized', 'bulk']
 const ACCESSORY_CATEGORIES: readonly AccessoryCategory[] = ['CABL', 'ADPT', 'CASE', 'PROT', 'BATT', 'OTHR']
 
@@ -51,7 +51,6 @@ interface SkuFormState {
   partType: PartType
   model: string
   grade: Grade
-  source: Source
   expectedResale: string
   // accessory
   category: AccessoryCategory
@@ -79,7 +78,6 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
     partType: sku?.partType ?? PART_TYPES[0],
     model: sku?.model ?? '',
     grade: sku?.grade ?? GRADES[0],
-    source: sku?.source ?? SOURCES[0],
     expectedResale: centsToDollarsString(sku?.expectedResale),
     category: sku?.category ?? ACCESSORY_CATEGORIES[0],
     brand: sku?.brand ?? '',
@@ -172,7 +170,6 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
                 partType: form.partType,
                 model: form.model,
                 grade: form.grade,
-                source: form.source,
                 expectedResale: dollarsStringToCents(form.expectedResale),
               }),
         })
@@ -261,22 +258,14 @@ export default function SkuForm({ sku, onDone }: { sku: Sku | null; onDone: () =
               <label className="field">
                 Grade
                 <select {...field('grade')} disabled={isEdit} className="select">
-                  {GRADES.map((g) => (
-                    <option key={g} value={g}>
-                      {gradeLabel(g)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="field">
-                Source
-                <select {...field('source')} disabled={isEdit} className="select">
-                  {SOURCES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
+                  {GRADES.map((g) => {
+                    const source = sourceFromGrade(g)
+                    return (
+                      <option key={g} value={g}>
+                        {source && source !== gradeLabel(g) ? `${gradeLabel(g)} · ${source}` : gradeLabel(g)}
+                      </option>
+                    )
+                  })}
                 </select>
               </label>
 

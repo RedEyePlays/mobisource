@@ -93,6 +93,9 @@ const GRADE_LABELS: Record<Grade, string> = {
   B: 'Grade B',
   C: 'Grade C',
   N: 'New',
+  INC: 'Incell',
+  OLED: 'Soft OLED',
+  OEM: 'OEM',
 }
 
 const ACCESSORY_CATEGORY_LABELS: Record<AccessoryCategory, string> = {
@@ -154,6 +157,29 @@ export function modelLabel(model: string): string {
 
 export function gradeLabel(grade: string): string {
   return GRADE_LABELS[grade as Grade] ?? grade
+}
+
+/**
+ * Where a part came from, derived from its grade (docs/SCHEMA.md §1) — the
+ * one place this is decided; SKUs no longer store a source. A/B/C are
+ * pulls, N/INC/OLED aftermarket, OEM genuine new. Returns null for an
+ * unknown grade rather than guessing.
+ */
+export function sourceFromGrade(grade: string): 'Pull' | 'Aftermarket' | 'OEM' | null {
+  switch (grade as Grade) {
+    case 'A':
+    case 'B':
+    case 'C':
+      return 'Pull'
+    case 'N':
+    case 'INC':
+    case 'OLED':
+      return 'Aftermarket'
+    case 'OEM':
+      return 'OEM'
+    default:
+      return null
+  }
 }
 
 export function accessoryCategoryLabel(category: string): string {
