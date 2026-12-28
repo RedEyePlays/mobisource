@@ -1,7 +1,7 @@
 import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { FieldValue } from 'firebase-admin/firestore'
 import { allocateDonorCost } from './allocateDonorCost.js'
-import { cents } from './types.js'
+import { cents, PULL_GRADES } from './types.js'
 import type {
   Cents,
   Donor,
@@ -34,6 +34,14 @@ import type {
 function requirePartFields(sku: Sku, skuCode: string): { partType: PartType; grade: Grade; expectedResale: Cents } {
   if ((sku.kind ?? 'part') !== 'part' || sku.partType == null || sku.grade == null || sku.expectedResale == null) {
     throw new Error(`${skuCode} is an accessory SKU — it can't be submitted as teardown output.`)
+  }
+  // Teardown output is always a pull. An aftermarket (N/INC/OLED) or OEM
+  // part is bought, never harvested — creating a stock item that claims a
+  // harvested incell would be a lie the cost allocation then builds on.
+  if (!PULL_GRADES.includes(sku.grade)) {
+    throw new Error(
+      `${skuCode} is grade ${sku.grade}, which is bought new, not harvested — teardown output must be a pull (grade A, B or C).`,
+    )
   }
   return { partType: sku.partType, grade: sku.grade, expectedResale: sku.expectedResale }
 }
