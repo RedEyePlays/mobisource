@@ -136,7 +136,11 @@ listPriceRetail  number    cents
 listPriceTier1   number    cents, 1-4 units
 listPriceTier2   number    cents, 5-19 units
 listPriceTier3   number    cents, 20+ units
-active           bool
+active           bool      createSku defaults it to true; false parks a
+                            SKU nobody has priced yet (scripts/importSkus.ts
+                            creates every unpriced row this way) so nothing
+                            can sell it at $0. Only deactivateSku changes it
+                            afterwards — there is no activateSku yet.
 quickAdd         bool      shows as a one-tap button on the POS screen
                             (§21) — missing reads as false, no backfill
 

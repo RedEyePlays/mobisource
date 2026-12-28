@@ -58,6 +58,8 @@ export interface CreateSkuInput {
   listPriceTier3?: unknown
   expectedResale?: unknown
   quickAdd?: unknown
+  /** Optional, default true. false parks a SKU that isn't priced yet (e.g. imported from a supplier invoice) where nothing can sell it. */
+  active?: unknown
 }
 
 export interface CreateSkuResult {
@@ -127,6 +129,10 @@ export async function createSku(db: Firestore, input: CreateSkuInput): Promise<C
 
   const barcode = kind === 'accessory' ? parseBarcode(input.barcode) : null
   const quickAdd = input.quickAdd === true
+  if (input.active != null && typeof input.active !== 'boolean') {
+    throw new Error('active must be a boolean.')
+  }
+  const active = input.active ?? true
 
   const ref = db.collection('skus').doc(skuCode)
   const counterRef = db.collection('counters').doc('skuNumbers')
@@ -171,7 +177,7 @@ export async function createSku(db: Firestore, input: CreateSkuInput): Promise<C
       listPriceTier1: input.listPriceTier1 as Sku['listPriceTier1'],
       listPriceTier2: input.listPriceTier2 as Sku['listPriceTier2'],
       listPriceTier3: input.listPriceTier3 as Sku['listPriceTier3'],
-      active: true,
+      active,
       quickAdd,
     }
     tx.set(ref, sku)
