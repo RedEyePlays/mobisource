@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:unit": "vitest run src functions/src",
+    "test:unit": "vitest run src functions/src scripts",
     "test:rules": "firebase emulators:exec --only firestore --project demo-mobisource \"vitest run tests/rules\"",
     "test:integration": "firebase emulators:exec --only firestore --project demo-mobisource \"vitest run functions/test\"",
     "seed:emulator": "firebase emulators:exec --only firestore --project demo-mobisource \"tsx scripts/seed.ts\"",

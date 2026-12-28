@@ -346,6 +346,18 @@ export default function ProductsPage({
     }
   }
 
+  // Server-side rule (activateSku): refused while any list price is $0; the
+  // refusal names which, and shows in the page's error banner.
+  async function activate(sku: Sku) {
+    setActionError('')
+    try {
+      await httpsCallable(functions, 'activateSku')({ skuCode: sku.skuCode })
+      setRefreshKey((k) => k + 1)
+    } catch (err) {
+      setActionError((err as Error).message)
+    }
+  }
+
   async function assignSkuNumbers() {
     setActionError('')
     setAssignedMessage('')
@@ -373,6 +385,7 @@ export default function ProductsPage({
           ...(isManager && sku.active
             ? [{ label: 'Deactivate', onSelect: () => void deactivate(sku), danger: true }]
             : []),
+          ...(isManager && !sku.active ? [{ label: 'Activate', onSelect: () => void activate(sku) }] : []),
         ]}
       />
     )

@@ -2,7 +2,8 @@ import { initializeApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import type { Firestore } from 'firebase-admin/firestore'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { createSku, updateSku, deactivateSku } from '../src/lib/skus.js'
+import { createSku, updateSku, deactivateSku, activateSku } from '../src/lib/skus.js'
+import { buildImportPlan, commitImportPlan, ImportAbortedError } from '../../scripts/lib/skuImportRun'
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) {
   throw new Error('FIRESTORE_EMULATOR_HOST is not set — run this via `npm run test:integration`.')
@@ -254,5 +255,129 @@ describe('createSku — grade carries the source', () => {
     await expect(updateSku(db, { skuCode: 'MS-SCRN-IP14P-N-AFT', source: 'OEM' })).rejects.toThrow(/Unknown field: source/)
     await deactivateSku(db, { skuCode: 'MS-SCRN-IP14P-N-AFT' })
     expect((await db.collection('skus').doc('MS-SCRN-IP14P-N-AFT').get()).data()!.active).toBe(false)
+  })
+})
+
+describe('createSku — active', () => {
+  it('persists a SKU created with active: false as inactive', async () => {
+    const result = await createSku(db, basePart({ active: false }))
+    expect((await db.collection('skus').doc(result.skuCode).get()).data()!.active).toBe(false)
+  })
+
+  it('still creates active when active is omitted, or explicitly true', async () => {
+    const a = await createSku(db, basePart())
+    const b = await createSku(db, basePart({ grade: 'B', active: true }))
+    expect((await db.collection('skus').doc(a.skuCode).get()).data()!.active).toBe(true)
+    expect((await db.collection('skus').doc(b.skuCode).get()).data()!.active).toBe(true)
+  })
+
+  it('rejects a non-boolean active, writing nothing', async () => {
+    for (const active of ['false', 0, 1, 'yes']) {
+      await expect(createSku(db, basePart({ active }))).rejects.toThrow(/active must be a boolean/)
+    }
+    expect((await db.collection('skus').get()).size).toBe(0)
+  })
+})
+
+describe('importSkus — runner against the emulator', () => {
+  const CSV = [
+    'skuCode,listPriceRetail,listPriceTier1,listPriceTier2,listPriceTier3,expectedResale',
+    'MS-SCRN-IP13P-INC,45.00,40.00,38.00,35.00,18.00',
+    'MS-SCRN-IP13P-OLED,,,,,42.00',
+  ].join('\n')
+
+  it('imports the same rows twice: creates once, then skips', async () => {
+    const first = await commitImportPlan(db, await buildImportPlan(db, CSV))
+    expect(first.created.map((r) => r.skuCode)).toEqual(['MS-SCRN-IP13P-INC', 'MS-SCRN-IP13P-OLED'])
+
+    const incell = (await db.collection('skus').doc('MS-SCRN-IP13P-INC').get()).data()!
+    const oled = (await db.collection('skus').doc('MS-SCRN-IP13P-OLED').get()).data()!
+    expect(incell).toMatchObject({ grade: 'INC', trackingMode: 'bulk', listPriceRetail: 4500, expectedResale: 1800, active: true })
+    expect(oled).toMatchObject({ grade: 'OLED', trackingMode: 'bulk', listPriceRetail: 0, expectedResale: 4200, active: false })
+
+    const secondPlan = await buildImportPlan(db, CSV)
+    expect(secondPlan.rows.map((r) => r.action)).toEqual(['skip', 'skip'])
+    const second = await commitImportPlan(db, secondPlan)
+    expect(second.created).toEqual([])
+    expect((await db.collection('skus').get()).size).toBe(2)
+  })
+
+  it('counts a SKU that appears between plan and commit as skipped, not an error', async () => {
+    const plan = await buildImportPlan(db, CSV)
+    await createSku(db, basePart({ model: 'IP13P', grade: 'INC', trackingMode: 'bulk' }))
+    const result = await commitImportPlan(db, plan)
+    expect(result.skipped.map((r) => r.skuCode)).toEqual(['MS-SCRN-IP13P-INC'])
+    expect(result.created.map((r) => r.skuCode)).toEqual(['MS-SCRN-IP13P-OLED'])
+  })
+
+  it('aborts on any other error, reporting what already landed, with no rollback', async () => {
+    const plan = await buildImportPlan(db, CSV)
+    // Corrupt row 2 after planning so createSku refuses it mid-run.
+    const second = plan.rows[1]
+    if (second.action !== 'create') throw new Error('expected a create row')
+    ;(second.input as { trackingMode: string }).trackingMode = 'boxed'
+
+    const err = await commitImportPlan(db, plan).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ImportAbortedError)
+    expect((err as ImportAbortedError).message).toMatch(/line 3 \(MS-SCRN-IP13P-OLED\): trackingMode/)
+    expect((err as ImportAbortedError).created.map((r) => r.skuCode)).toEqual(['MS-SCRN-IP13P-INC'])
+    // The first row stays — and a re-run with a good plan skips it and carries on.
+    expect((await db.collection('skus').doc('MS-SCRN-IP13P-INC').get()).exists).toBe(true)
+    const rerun = await commitImportPlan(db, await buildImportPlan(db, CSV))
+    expect(rerun.created.map((r) => r.skuCode)).toEqual(['MS-SCRN-IP13P-OLED'])
+  })
+
+  it('a dry run (plan only) writes nothing', async () => {
+    const plan = await buildImportPlan(db, CSV)
+    expect(plan.rows.map((r) => r.action)).toEqual(['create', 'create'])
+    expect((await db.collection('skus').get()).size).toBe(0)
+  })
+})
+
+describe('activateSku', () => {
+  it('refuses while any list price is $0, naming which, and leaves the SKU inactive', async () => {
+    const { skuCode } = await createSku(db, basePart({ active: false, listPriceTier1: 0, listPriceTier3: 0 }))
+    await expect(activateSku(db, { skuCode })).rejects.toThrow(
+      `Can't activate ${skuCode}: listPriceTier1, listPriceTier3 are still $0. Set all four list prices first.`,
+    )
+    expect((await db.collection('skus').doc(skuCode).get()).data()!.active).toBe(false)
+  })
+
+  it('refuses a retail-only SKU — $0 tiers are free wholesale sales', async () => {
+    const { skuCode } = await createSku(db, basePart({ active: false, listPriceTier1: 0, listPriceTier2: 0, listPriceTier3: 0 }))
+    await expect(activateSku(db, { skuCode })).rejects.toThrow(/listPriceTier1, listPriceTier2, listPriceTier3 are still \$0/)
+  })
+
+  it('activates a fully priced SKU, and is a no-op on one already active', async () => {
+    const { skuCode } = await createSku(db, basePart({ active: false }))
+    await activateSku(db, { skuCode })
+    expect((await db.collection('skus').doc(skuCode).get()).data()!.active).toBe(true)
+    await expect(activateSku(db, { skuCode })).resolves.toEqual({ skuCode })
+  })
+
+  it('brings back a deactivated SKU', async () => {
+    const { skuCode } = await createSku(db, basePart())
+    await deactivateSku(db, { skuCode })
+    await activateSku(db, { skuCode })
+    expect((await db.collection('skus').doc(skuCode).get()).data()!.active).toBe(true)
+  })
+
+  it('refuses a missing or unknown skuCode', async () => {
+    await expect(activateSku(db, {})).rejects.toThrow(/skuCode is required/)
+    await expect(activateSku(db, { skuCode: 'MS-NOPE-X-A' })).rejects.toThrow(/not found/)
+  })
+
+  it('completes the import workflow: import unpriced, price it, activate it', async () => {
+    const csv = 'skuCode,listPriceRetail,expectedResale\nMS-SCRN-IP13P-OLED,79.00,42.00\n'
+    await commitImportPlan(db, await buildImportPlan(db, csv))
+    const skuCode = 'MS-SCRN-IP13P-OLED'
+    expect((await db.collection('skus').doc(skuCode).get()).data()!.active).toBe(false) // retail only → inactive
+
+    await expect(activateSku(db, { skuCode })).rejects.toThrow(/listPriceTier1, listPriceTier2, listPriceTier3 are still \$0/)
+    await updateSku(db, { skuCode, listPriceTier1: 7200, listPriceTier2: 6800, listPriceTier3: 6400 })
+    await activateSku(db, { skuCode })
+    expect((await db.collection('skus').doc(skuCode).get()).data()).toMatchObject({
+      active: true, listPriceRetail: 7900, listPriceTier1: 7200, listPriceTier2: 6800, listPriceTier3: 6400,
+    })
   })
 })

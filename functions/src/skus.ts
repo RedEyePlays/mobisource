@@ -4,8 +4,9 @@ import {
   createSku as createSkuCore,
   updateSku as updateSkuCore,
   deactivateSku as deactivateSkuCore,
+  activateSku as activateSkuCore,
 } from './lib/skus.js'
-import type { CreateSkuInput, UpdateSkuInput, DeactivateSkuInput } from './lib/skus.js'
+import type { CreateSkuInput, UpdateSkuInput, DeactivateSkuInput, ActivateSkuInput } from './lib/skus.js'
 import { assignSkuNumbers as assignSkuNumbersCore } from './lib/assignSkuNumbers.js'
 import { requireRole } from './lib/roles.js'
 
@@ -33,6 +34,16 @@ export const deactivateSku = onCall<DeactivateSkuInput>(async (request) => {
   requireRole(request, 'manager')
   try {
     return await deactivateSkuCore(getFirestore(), request.data ?? {})
+  } catch (err) {
+    throw new HttpsError('invalid-argument', (err as Error).message)
+  }
+})
+
+// Same gate as deactivateSku — turning a SKU on or off is a catalog edit.
+export const activateSku = onCall<ActivateSkuInput>(async (request) => {
+  requireRole(request, 'manager')
+  try {
+    return await activateSkuCore(getFirestore(), request.data ?? {})
   } catch (err) {
     throw new HttpsError('invalid-argument', (err as Error).message)
   }

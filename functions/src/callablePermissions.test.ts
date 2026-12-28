@@ -3,7 +3,7 @@ import type { CallableRequest } from 'firebase-functions/v2/https'
 import { intakeDonor } from './donors.js'
 import { performTeardown } from './teardown.js'
 import { receivePhoneBatch } from './phoneBatches.js'
-import { createSku, updateSku, deactivateSku, assignSkuNumbers } from './skus.js'
+import { createSku, updateSku, deactivateSku, activateSku, assignSkuNumbers } from './skus.js'
 import { createBuyer, updateBuyer } from './buyers.js'
 import { createSupplier, updateSupplier } from './suppliers.js'
 import { receiveBulkShipment, applyReceiptShipping, addOpeningStock } from './receiving.js'
@@ -52,6 +52,7 @@ const CASES: Case[] = [
   { name: 'createSku', fn: createSku, minimum: 'manager' },
   { name: 'updateSku', fn: updateSku, minimum: 'manager' },
   { name: 'deactivateSku', fn: deactivateSku, minimum: 'manager' },
+  { name: 'activateSku', fn: activateSku, minimum: 'manager' },
   { name: 'assignSkuNumbers', fn: assignSkuNumbers, minimum: 'staff' },
   { name: 'createBuyer', fn: createBuyer, minimum: 'manager' },
   { name: 'updateBuyer', fn: updateBuyer, minimum: 'manager' },

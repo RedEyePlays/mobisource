@@ -2,6 +2,7 @@ import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { generateSkuCode } from './generateSkuCode.js'
 import { generateAccessorySkuCode } from './generateAccessorySkuCode.js'
 import { isValidBarcode } from './skuIdentifiers.js'
+import { unpricedListPrices } from './skuPricing.js'
 import type { AccessoryCategory, Grade, PartType, Sku, SkuKind } from './types.js'
 
 // Fields the catalog's own counter/pricing logic touches directly.
@@ -58,6 +59,8 @@ export interface CreateSkuInput {
   listPriceTier3?: unknown
   expectedResale?: unknown
   quickAdd?: unknown
+  /** Optional, default true. false parks a SKU that isn't priced yet (e.g. imported from a supplier invoice) where nothing can sell it. */
+  active?: unknown
 }
 
 export interface CreateSkuResult {
@@ -127,6 +130,10 @@ export async function createSku(db: Firestore, input: CreateSkuInput): Promise<C
 
   const barcode = kind === 'accessory' ? parseBarcode(input.barcode) : null
   const quickAdd = input.quickAdd === true
+  if (input.active != null && typeof input.active !== 'boolean') {
+    throw new Error('active must be a boolean.')
+  }
+  const active = input.active ?? true
 
   const ref = db.collection('skus').doc(skuCode)
   const counterRef = db.collection('counters').doc('skuNumbers')
@@ -171,7 +178,7 @@ export async function createSku(db: Firestore, input: CreateSkuInput): Promise<C
       listPriceTier1: input.listPriceTier1 as Sku['listPriceTier1'],
       listPriceTier2: input.listPriceTier2 as Sku['listPriceTier2'],
       listPriceTier3: input.listPriceTier3 as Sku['listPriceTier3'],
-      active: true,
+      active,
       quickAdd,
     }
     tx.set(ref, sku)
@@ -310,5 +317,41 @@ export async function deactivateSku(db: Firestore, input: DeactivateSkuInput): P
   }
 
   await ref.update({ active: false })
+  return { skuCode }
+}
+
+export interface ActivateSkuInput {
+  skuCode?: unknown
+}
+
+/**
+ * Makes an inactive SKU sellable again — the way back for a SKU created
+ * inactive because nobody had priced it yet (scripts/importSkus.ts), or one
+ * deactivated earlier. docs/SCHEMA.md §3 `skus.active`: refuses while any of
+ * the four list prices is still $0 (unpricedListPrices, the same rule the
+ * import uses), naming which. Already active is a no-op. A transaction, so
+ * the prices checked are the prices at the moment of activation.
+ */
+export async function activateSku(db: Firestore, input: ActivateSkuInput): Promise<{ skuCode: string }> {
+  const { skuCode } = input
+  if (typeof skuCode !== 'string' || !skuCode) {
+    throw new Error('skuCode is required.')
+  }
+  const ref = db.collection('skus').doc(skuCode)
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists) {
+      throw new Error(`${skuCode} not found.`)
+    }
+    const sku = snap.data() as Sku
+    if (sku.active) return
+    const unpriced = unpricedListPrices(sku)
+    if (unpriced.length > 0) {
+      throw new Error(
+        `Can't activate ${skuCode}: ${unpriced.join(', ')} ${unpriced.length === 1 ? 'is' : 'are'} still $0. Set all four list prices first.`,
+      )
+    }
+    tx.update(ref, { active: true })
+  })
   return { skuCode }
 }
