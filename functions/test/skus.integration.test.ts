@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import type { Firestore } from 'firebase-admin/firestore'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { createSku, updateSku, deactivateSku } from '../src/lib/skus.js'
+import { createSku, updateSku, deactivateSku, activateSku } from '../src/lib/skus.js'
 import { buildImportPlan, commitImportPlan, ImportAbortedError } from '../../scripts/lib/skuImportRun'
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) {
@@ -331,5 +331,53 @@ describe('importSkus — runner against the emulator', () => {
     const plan = await buildImportPlan(db, CSV)
     expect(plan.rows.map((r) => r.action)).toEqual(['create', 'create'])
     expect((await db.collection('skus').get()).size).toBe(0)
+  })
+})
+
+describe('activateSku', () => {
+  it('refuses while any list price is $0, naming which, and leaves the SKU inactive', async () => {
+    const { skuCode } = await createSku(db, basePart({ active: false, listPriceTier1: 0, listPriceTier3: 0 }))
+    await expect(activateSku(db, { skuCode })).rejects.toThrow(
+      `Can't activate ${skuCode}: listPriceTier1, listPriceTier3 are still $0. Set all four list prices first.`,
+    )
+    expect((await db.collection('skus').doc(skuCode).get()).data()!.active).toBe(false)
+  })
+
+  it('refuses a retail-only SKU — $0 tiers are free wholesale sales', async () => {
+    const { skuCode } = await createSku(db, basePart({ active: false, listPriceTier1: 0, listPriceTier2: 0, listPriceTier3: 0 }))
+    await expect(activateSku(db, { skuCode })).rejects.toThrow(/listPriceTier1, listPriceTier2, listPriceTier3 are still \$0/)
+  })
+
+  it('activates a fully priced SKU, and is a no-op on one already active', async () => {
+    const { skuCode } = await createSku(db, basePart({ active: false }))
+    await activateSku(db, { skuCode })
+    expect((await db.collection('skus').doc(skuCode).get()).data()!.active).toBe(true)
+    await expect(activateSku(db, { skuCode })).resolves.toEqual({ skuCode })
+  })
+
+  it('brings back a deactivated SKU', async () => {
+    const { skuCode } = await createSku(db, basePart())
+    await deactivateSku(db, { skuCode })
+    await activateSku(db, { skuCode })
+    expect((await db.collection('skus').doc(skuCode).get()).data()!.active).toBe(true)
+  })
+
+  it('refuses a missing or unknown skuCode', async () => {
+    await expect(activateSku(db, {})).rejects.toThrow(/skuCode is required/)
+    await expect(activateSku(db, { skuCode: 'MS-NOPE-X-A' })).rejects.toThrow(/not found/)
+  })
+
+  it('completes the import workflow: import unpriced, price it, activate it', async () => {
+    const csv = 'skuCode,listPriceRetail,expectedResale\nMS-SCRN-IP13P-OLED,79.00,42.00\n'
+    await commitImportPlan(db, await buildImportPlan(db, csv))
+    const skuCode = 'MS-SCRN-IP13P-OLED'
+    expect((await db.collection('skus').doc(skuCode).get()).data()!.active).toBe(false) // retail only → inactive
+
+    await expect(activateSku(db, { skuCode })).rejects.toThrow(/listPriceTier1, listPriceTier2, listPriceTier3 are still \$0/)
+    await updateSku(db, { skuCode, listPriceTier1: 7200, listPriceTier2: 6800, listPriceTier3: 6400 })
+    await activateSku(db, { skuCode })
+    expect((await db.collection('skus').doc(skuCode).get()).data()).toMatchObject({
+      active: true, listPriceRetail: 7900, listPriceTier1: 7200, listPriceTier2: 6800, listPriceTier3: 6400,
+    })
   })
 })

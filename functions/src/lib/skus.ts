@@ -2,6 +2,7 @@ import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { generateSkuCode } from './generateSkuCode.js'
 import { generateAccessorySkuCode } from './generateAccessorySkuCode.js'
 import { isValidBarcode } from './skuIdentifiers.js'
+import { unpricedListPrices } from './skuPricing.js'
 import type { AccessoryCategory, Grade, PartType, Sku, SkuKind } from './types.js'
 
 // Fields the catalog's own counter/pricing logic touches directly.
@@ -316,5 +317,41 @@ export async function deactivateSku(db: Firestore, input: DeactivateSkuInput): P
   }
 
   await ref.update({ active: false })
+  return { skuCode }
+}
+
+export interface ActivateSkuInput {
+  skuCode?: unknown
+}
+
+/**
+ * Makes an inactive SKU sellable again — the way back for a SKU created
+ * inactive because nobody had priced it yet (scripts/importSkus.ts), or one
+ * deactivated earlier. docs/SCHEMA.md §3 `skus.active`: refuses while any of
+ * the four list prices is still $0 (unpricedListPrices, the same rule the
+ * import uses), naming which. Already active is a no-op. A transaction, so
+ * the prices checked are the prices at the moment of activation.
+ */
+export async function activateSku(db: Firestore, input: ActivateSkuInput): Promise<{ skuCode: string }> {
+  const { skuCode } = input
+  if (typeof skuCode !== 'string' || !skuCode) {
+    throw new Error('skuCode is required.')
+  }
+  const ref = db.collection('skus').doc(skuCode)
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists) {
+      throw new Error(`${skuCode} not found.`)
+    }
+    const sku = snap.data() as Sku
+    if (sku.active) return
+    const unpriced = unpricedListPrices(sku)
+    if (unpriced.length > 0) {
+      throw new Error(
+        `Can't activate ${skuCode}: ${unpriced.join(', ')} ${unpriced.length === 1 ? 'is' : 'are'} still $0. Set all four list prices first.`,
+      )
+    }
+    tx.update(ref, { active: true })
+  })
   return { skuCode }
 }
