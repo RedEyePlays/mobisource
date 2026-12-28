@@ -119,10 +119,23 @@ describe('planImport', () => {
     expect(only(planImport('skuCode\nMS-BATT-IP14P-N\n', none).rows, 'create')[0].input.active).toBe(false)
   })
 
-  it('creates active if any list price is set, and warns about the $0 ones', () => {
-    const [row] = only(planImport('skuCode,listPriceTier1\nMS-SCRN-IP13P-INC,40\n', none).rows, 'create')
+  it('creates active only when all four list prices are set and above $0', () => {
+    const [row] = only(planImport('skuCode,listPriceRetail,listPriceTier1,listPriceTier2,listPriceTier3\nMS-SCRN-IP13P-INC,45,40,38,35\n', none).rows, 'create')
     expect(row.input.active).toBe(true)
-    expect(row.warnings[0]).toMatch(/listPriceRetail, listPriceTier2, listPriceTier3 are \$0/)
+    expect(row.warnings).toEqual([])
+  })
+
+  it('lands retail-only pricing inactive — $0 tiers would be free wholesale sales — naming what is missing', () => {
+    const [row] = only(planImport('skuCode,listPriceRetail\nMS-BATT-IP14P-N,22.50\n', none).rows, 'create')
+    expect(row.input.active).toBe(false)
+    expect(row.input.listPriceRetail).toBe(2250) // the price that was set is kept
+    expect(row.warnings).toEqual(['Inactive until fully priced: listPriceTier1, listPriceTier2, listPriceTier3 are $0.'])
+  })
+
+  it('lands three of four prices inactive too', () => {
+    const [row] = only(planImport('skuCode,listPriceRetail,listPriceTier1,listPriceTier2,listPriceTier3\nMS-SCRN-IP13P-INC,45,40,38,0\n', none).rows, 'create')
+    expect(row.input.active).toBe(false)
+    expect(row.warnings).toEqual(['Inactive until fully priced: listPriceTier3 is $0.'])
   })
 
   it('honours an explicit serialized trackingMode and rejects anything else', () => {

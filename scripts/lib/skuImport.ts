@@ -4,9 +4,10 @@
 // already exist, and gets back exactly what a commit would do.
 
 import { generateSkuCode } from '../../functions/src/lib/generateSkuCode.js'
+import { LIST_PRICE_FIELDS, unpricedListPrices } from '../../functions/src/lib/skuPricing.js'
 import { gradeLabel, modelLabel, partTypeLabel } from '../../src/lib/labels'
 
-export const PRICE_COLUMNS = ['listPriceRetail', 'listPriceTier1', 'listPriceTier2', 'listPriceTier3'] as const
+export const PRICE_COLUMNS = LIST_PRICE_FIELDS
 export const KNOWN_COLUMNS = ['skuCode', 'trackingMode', ...PRICE_COLUMNS, 'expectedResale'] as const
 type KnownColumn = (typeof KNOWN_COLUMNS)[number]
 
@@ -232,11 +233,13 @@ export function planImport(csvText: string, existingSkuCodes: ReadonlySet<string
       }
     }
 
-    // Unpriced means inactive: a SKU no one has priced must not be sellable at $0.
-    const priced = PRICE_COLUMNS.some((c) => cents[c] > 0)
-    if (priced) {
-      const zero = PRICE_COLUMNS.filter((c) => cents[c] === 0)
-      if (zero.length) rowWarnings.push(`Active, but ${zero.join(', ')} ${zero.length === 1 ? 'is' : 'are'} $0 — a sale at that price would be free.`)
+    // Nothing becomes sellable until it's fully priced: active only if all
+    // four list prices are above $0 — the same rule activateSku enforces
+    // (unpricedListPrices). Retail with $0 tiers would be a free wholesale sale.
+    const unpriced = unpricedListPrices(cents)
+    const fullyPriced = unpriced.length === 0
+    if (!fullyPriced && unpriced.length < PRICE_COLUMNS.length) {
+      rowWarnings.push(`Inactive until fully priced: ${unpriced.join(', ')} ${unpriced.length === 1 ? 'is' : 'are'} $0.`)
     }
 
     if (existingSkuCodes.has(skuCode)) {
@@ -260,7 +263,7 @@ export function planImport(csvText: string, existingSkuCodes: ReadonlySet<string
         listPriceTier2: cents.listPriceTier2,
         listPriceTier3: cents.listPriceTier3,
         expectedResale: cents.expectedResale,
-        active: priced,
+        active: fullyPriced,
       },
     }
   })

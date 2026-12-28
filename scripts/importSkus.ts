@@ -18,8 +18,10 @@
 //   - Each row prints as "iPhone 13 Pro · Screen · Incell" so a human can
 //     catch a code that is well-formed but wrong. A model with no label
 //     prints a warning (usually a typo, not a new model).
-//   - Unpriced means inactive: if every list price is 0 the SKU is created
-//     with active: false, so nothing can sell it at $0 until it's priced.
+//   - Nothing becomes sellable until it's fully priced: a row is created
+//     active only if all four list prices are above $0. Anything less lands
+//     inactive (active: false) — the same rule activateSku enforces, so once
+//     the missing prices are set in the app it can be activated.
 //   - Idempotent: a SKU that already exists is skipped, never changed.
 //   - Each SKU is its own transaction. If something fails part-way, the run
 //     stops, prints what was already created, and exits non-zero. Nothing
@@ -69,7 +71,7 @@ function describe(row: PlannedRow): string {
   if (row.action === 'skip') return `${base}  — ${row.reason}`
   const i = row.input
   const prices = `retail ${formatCents(i.listPriceRetail)} · tiers ${formatCents(i.listPriceTier1)}/${formatCents(i.listPriceTier2)}/${formatCents(i.listPriceTier3)} · resale ${formatCents(i.expectedResale)}`
-  return `${base}  ${i.trackingMode}  ${i.active ? 'active' : 'INACTIVE (unpriced)'}  ${prices}`
+  return `${base}  ${i.trackingMode}  ${i.active ? 'active' : 'INACTIVE (not fully priced)'}  ${prices}`
 }
 
 const MARK = { create: '+', skip: '=', reject: '✗' } as const
