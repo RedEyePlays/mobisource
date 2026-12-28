@@ -268,6 +268,54 @@ describe('teardownDonor', () => {
     expect(donor.status).toBe('intact')
   })
 
+  it('rejects an aftermarket (INC) SKU submitted as teardown output — teardown only ever produces pulls', async () => {
+    await seedCatalog()
+    const INCELL = 'MS-SCRN-IP14P-INC'
+    await db.collection('skus').doc(INCELL).set({
+      skuCode: INCELL, kind: 'part', skuNumber: 10060, partType: 'SCRN', model: 'IP14P', grade: 'INC',
+      trackingMode: 'bulk', expectedResale: 1800, listPriceRetail: 4500, listPriceTier1: 4000,
+      listPriceTier2: 3800, listPriceTier3: 3500, active: true, quickAdd: false,
+    })
+    await seedIntactDonor('donor-inc')
+
+    await expect(
+      teardownDonor(db, {
+        donorId: 'donor-inc',
+        parts: [
+          { skuCode: SCRN, outcome: 'sellable' },
+          { skuCode: INCELL, outcome: 'sellable' },
+        ],
+      }),
+    ).rejects.toThrow(/MS-SCRN-IP14P-INC is grade INC, which is bought new, not harvested/)
+
+    expect(await countDocs('stockItems')).toBe(0)
+    expect(await countDocs('teardowns')).toBe(0)
+    expect((await db.collection('donors').doc('donor-inc').get()).data()!.status).toBe('intact')
+  })
+
+  it('also rejects N, OLED and OEM grades as teardown output, even as scrap', async () => {
+    await seedCatalog()
+    for (const grade of ['N', 'OLED', 'OEM']) {
+      const code = `MS-BATT-IP14P-${grade}`
+      await db.collection('skus').doc(code).set({
+        skuCode: code, kind: 'part', skuNumber: 10070, partType: 'BATT', model: 'IP14P', grade,
+        trackingMode: 'bulk', expectedResale: 1500, listPriceRetail: 3500, listPriceTier1: 3000,
+        listPriceTier2: 2800, listPriceTier3: 2500, active: true, quickAdd: false,
+      })
+      await seedIntactDonor(`donor-${grade}`)
+      await expect(
+        teardownDonor(db, {
+          donorId: `donor-${grade}`,
+          parts: [
+            { skuCode: SCRN, outcome: 'sellable' },
+            { skuCode: code, outcome: 'scrapped', reason: 'cracked' },
+          ],
+        }),
+      ).rejects.toThrow(/must be a pull \(grade A, B or C\)/)
+    }
+    expect(await countDocs('stockItems')).toBe(0)
+  })
+
   it('rejects a submitted skuCode with no matching SKU in the catalog, with no writes', async () => {
     await seedCatalog()
     await seedIntactDonor('donor5')

@@ -1,3 +1,4 @@
+import { gradeLabel } from '../lib/labels'
 import type { Sku } from '../types'
 
 // Mirrors functions/src/lib/skuDescription.ts — duplicated rather than
@@ -10,7 +11,7 @@ export function skuDescription(sku: SkuForDescription): string {
     return [sku.brand, sku.displayName].filter(Boolean).join(' ') || sku.skuCode
   }
   if (sku.partType && sku.model && sku.grade) {
-    return `${sku.partType} · ${sku.model} · Grade ${sku.grade}`
+    return `${sku.partType} · ${sku.model} · ${gradeLabel(sku.grade)}`
   }
   return sku.skuCode
 }

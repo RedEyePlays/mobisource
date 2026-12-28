@@ -11,7 +11,7 @@ import { cents } from '../types'
 import type { Donor, DonorCosts, StockItem, Teardown, TeardownCosts } from '../types'
 import { isAtLeast, useAuth } from '../AuthContext'
 
-/** `MS-{PART}-{MODEL}-{GRADE}-{SOURCE}` → "iPhone 14 Pro · Screen · Grade A" — same phrasing as skuLabel/skuDescription, from the code alone (no Sku doc loaded here). */
+/** `MS-{PART}-{MODEL}-{GRADE}` (or an older code with a trailing SOURCE segment, ignored) → "iPhone 14 Pro · Screen · Grade A" — same phrasing as skuLabel/skuDescription, from the code alone (no Sku doc loaded here). */
 function describeSkuCode(skuCode: string): string {
   const [, part, model, grade] = skuCode.split('-')
   if (!part || !model || !grade) return skuCode

@@ -11,7 +11,6 @@ const SKU: Sku = {
   partType: 'BATT',
   model: 'IP14P',
   grade: 'N',
-  source: 'AFT',
   trackingMode: 'bulk',
   listPriceRetail: cents(2200),
   listPriceTier1: cents(2000),

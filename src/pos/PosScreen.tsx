@@ -11,7 +11,7 @@ import { resolveLinePrice } from './resolveLinePrice'
 import { calculateTax } from './calculateTax'
 import { currentTaxRateBps } from './taxRate'
 import type { DatedRate } from './taxRate'
-import { accessoryCategoryLabel, gradeLabel, modelLabel, partTypeLabel, skuLabel } from '../lib/labels'
+import { accessoryCategoryLabel, gradeLabel, sourceFromGrade, modelLabel, partTypeLabel, skuLabel } from '../lib/labels'
 import { buildReceiptFromOrder } from './receiptFromOrder'
 import Cart from './Cart'
 import Receipt from './Receipt'
@@ -58,8 +58,6 @@ const PAYMENT_METHODS: { key: PaymentMethod; label: string }[] = [
 
 const DISCOUNT_REASONS = ['Price match', 'Manager comp', 'Loyal customer', 'Damaged packaging', 'Other']
 
-const SOURCE_LABEL: Record<string, string> = { PULL: 'Pull', AFT: 'Aftermarket', OEM: 'OEM' }
-
 /** Tile name: "iPhone 14 Pro Screen" for a part, the display name for an accessory. */
 function tileName(sku: Sku): string {
   if ((sku.kind ?? 'part') === 'accessory') return sku.displayName || skuLabel(sku)
@@ -67,12 +65,13 @@ function tileName(sku: Sku): string {
   return skuLabel(sku)
 }
 
-/** Tile sub-line: "Grade A · Pull" / "New · Aftermarket" for a part, "Accessory" for an accessory. */
+/** Tile sub-line: "Grade A · Pull" / "Incell · Aftermarket" / "OEM" for a part, "Accessory" for an accessory. The source comes from the grade (sourceFromGrade); a stored `source` on older SKUs is ignored. */
 function tileSub(sku: Sku): string {
   if ((sku.kind ?? 'part') === 'accessory') return 'Accessory'
-  return [sku.grade ? gradeLabel(sku.grade) : null, sku.source ? (SOURCE_LABEL[sku.source] ?? sku.source) : null]
-    .filter(Boolean)
-    .join(' · ')
+  if (!sku.grade) return ''
+  const grade = gradeLabel(sku.grade)
+  const source = sourceFromGrade(sku.grade)
+  return source && source !== grade ? `${grade} · ${source}` : grade
 }
 
 /** Category pill key for a quick-add SKU: its accessory category, or its part type. */
