@@ -57,11 +57,18 @@ export type PartType =
   | 'FLSH'
   | 'TAPT'
 
-/** docs/SCHEMA.md §1 — SKU cosmetic/functional grade. Not donors.condition (§3) — different enum, same letters. */
-export type Grade = 'A' | 'B' | 'C' | 'N'
+/**
+ * docs/SCHEMA.md §1 — a part SKU's grade, which also says where it came
+ * from: A/B/C are pulls (harvested from a phone), N/INC/OLED are
+ * aftermarket (N = new aftermarket, no finer type; INC = incell; OLED =
+ * soft OLED), OEM is genuine new. The pull and aftermarket sets are
+ * disjoint, so a pull and an aftermarket part can never share a code.
+ * Not donors.condition (§3) — different enum, same letters.
+ */
+export type Grade = 'A' | 'B' | 'C' | 'N' | 'INC' | 'OLED' | 'OEM'
 
-/** docs/SCHEMA.md §1. */
-export type Source = 'PULL' | 'AFT' | 'OEM'
+/** The grades a part harvested from a phone can have — the only ones teardown ever outputs. */
+export const PULL_GRADES: readonly Grade[] = ['A', 'B', 'C']
 
 /** docs/SCHEMA.md §2. */
 export type TrackingMode = 'serialized' | 'bulk'
@@ -146,10 +153,8 @@ export interface Sku {
   partType?: PartType
   /** docs/SCHEMA.md §1 — part only. */
   model?: string
-  /** docs/SCHEMA.md §1 — part only. */
+  /** docs/SCHEMA.md §1 — part only. Also says the part's source (pull / aftermarket / OEM). A part SKU written before grade absorbed the old SOURCE segment still carries a `source` field; nothing reads it, and it is deliberately left in place. */
   grade?: Grade
-  /** docs/SCHEMA.md §1 — part only. */
-  source?: Source
   /** docs/SCHEMA.md §1 — accessory brand, e.g. 'NEXOM'. Accessory only. */
   brand?: string
   /** docs/SCHEMA.md §1 — human-readable name shown at the counter, e.g. "USB-C cable, 1m". Accessory only. */

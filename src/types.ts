@@ -54,8 +54,8 @@ export type PartType =
   | 'FLSH'
   | 'TAPT'
 
-export type Grade = 'A' | 'B' | 'C' | 'N'
-export type Source = 'PULL' | 'AFT' | 'OEM'
+/** docs/SCHEMA.md §1 — a part's grade, which also says its source: A/B/C pull, N/INC/OLED aftermarket, OEM genuine new. */
+export type Grade = 'A' | 'B' | 'C' | 'N' | 'INC' | 'OLED' | 'OEM'
 export type TrackingMode = 'serialized' | 'bulk'
 export type DonorCondition = 'A' | 'B' | 'C' | 'D'
 export type DonorSource = 'local' | 'china' | 'trade-in'
@@ -98,10 +98,8 @@ export interface Sku {
   partType?: PartType
   /** Part only. */
   model?: string
-  /** Part only. */
+  /** Part only. Also says the part's source — see sourceFromGrade (src/lib/labels.ts). Older part docs still carry a `source` field; nothing reads it. */
   grade?: Grade
-  /** Part only. */
-  source?: Source
   /** Accessory only. */
   brand?: string
   /** Accessory only. */

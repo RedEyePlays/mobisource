@@ -2,16 +2,17 @@ import type { Firestore, WithFieldValue } from 'firebase-admin/firestore'
 import { generateSkuCode } from './generateSkuCode.js'
 import { generateAccessorySkuCode } from './generateAccessorySkuCode.js'
 import { isValidBarcode } from './skuIdentifiers.js'
-import type { AccessoryCategory, Grade, PartType, Sku, SkuKind, Source } from './types.js'
+import type { AccessoryCategory, Grade, PartType, Sku, SkuKind } from './types.js'
 
 // Fields the catalog's own counter/pricing logic touches directly.
 const PRICE_FIELDS = ['listPriceRetail', 'listPriceTier1', 'listPriceTier2', 'listPriceTier3'] as const
 
 // Fields that compose the generated skuCode (per kind) — changing any one
 // of them means a different SKU, not an edit, same reasoning `updateSku`
-// already applied to partType/model/grade/source before accessories
-// existed.
-const IDENTITY_FIELDS = ['kind', 'partType', 'model', 'grade', 'source', 'brand', 'category', 'variant', 'trackingMode']
+// already applied to partType/model/grade before accessories existed.
+// (An update carrying the retired `source` is still refused, as an
+// unknown field.)
+const IDENTITY_FIELDS = ['kind', 'partType', 'model', 'grade', 'brand', 'category', 'variant', 'trackingMode']
 const UPDATE_ONLY_FIELDS = [...PRICE_FIELDS, 'expectedResale', 'displayName', 'barcode', 'quickAdd']
 
 function validatePriceCents(fieldName: string, value: unknown): void {
@@ -43,7 +44,6 @@ export interface CreateSkuInput {
   partType?: unknown
   model?: unknown
   grade?: unknown
-  source?: unknown
   // accessory-only
   brand?: unknown
   displayName?: unknown
@@ -87,11 +87,15 @@ export async function createSku(db: Firestore, input: CreateSkuInput): Promise<C
       variant: input.variant as string,
     })
   } else {
+    // Refuse rather than ignore: an old client sending source 'OEM' with
+    // grade 'N' would otherwise silently create the wrong product.
+    if ('source' in input) {
+      throw new Error('source is no longer part of a SKU — the grade says where a part came from (A/B/C pull, N/INC/OLED aftermarket, OEM).')
+    }
     skuCode = generateSkuCode({
       partType: input.partType as string,
       model: input.model as string,
       grade: input.grade as string,
-      source: input.source as string,
     })
   }
 
@@ -160,7 +164,6 @@ export async function createSku(db: Firestore, input: CreateSkuInput): Promise<C
             partType: input.partType as PartType,
             model: input.model as string,
             grade: input.grade as Grade,
-            source: input.source as Source,
             expectedResale: input.expectedResale as Sku['expectedResale'],
           }),
       trackingMode,

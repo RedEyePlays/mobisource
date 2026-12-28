@@ -28,7 +28,6 @@ function basePart(overrides: Record<string, unknown> = {}) {
     partType: 'SCRN',
     model: 'IP14P',
     grade: 'A',
-    source: 'PULL',
     trackingMode: 'serialized',
     listPriceRetail: 26000,
     listPriceTier1: 24000,
@@ -58,7 +57,7 @@ function baseAccessory(overrides: Record<string, unknown> = {}) {
 describe('createSku — part', () => {
   it('generates the part code and assigns a number starting at 10001', async () => {
     const result = await createSku(db, basePart())
-    expect(result.skuCode).toBe('MS-SCRN-IP14P-A-PULL')
+    expect(result.skuCode).toBe('MS-SCRN-IP14P-A')
     expect(result.skuNumber).toBe(10001)
 
     const doc = (await db.collection('skus').doc(result.skuCode).get()).data()!
@@ -216,5 +215,44 @@ describe('deactivateSku', () => {
 
   it('rejects an unknown skuCode', async () => {
     await expect(deactivateSku(db, { skuCode: 'MS-NOPE-X-A-PULL' })).rejects.toThrow(/not found/)
+  })
+})
+
+describe('createSku — grade carries the source', () => {
+  it('persists an incell and a soft OLED screen for the same model as separate docs', async () => {
+    const aft = { trackingMode: 'bulk', model: 'IP13P' }
+    const incell = await createSku(db, basePart({ ...aft, grade: 'INC', expectedResale: 1800 }))
+    const oled = await createSku(db, basePart({ ...aft, grade: 'OLED', expectedResale: 4200 }))
+    expect(incell.skuCode).toBe('MS-SCRN-IP13P-INC')
+    expect(oled.skuCode).toBe('MS-SCRN-IP13P-OLED')
+
+    const incellDoc = (await db.collection('skus').doc(incell.skuCode).get()).data()!
+    const oledDoc = (await db.collection('skus').doc(oled.skuCode).get()).data()!
+    expect(incellDoc.grade).toBe('INC')
+    expect(oledDoc.grade).toBe('OLED')
+    expect(incellDoc).not.toHaveProperty('source')
+    expect(oledDoc).not.toHaveProperty('source')
+    expect((await db.collection('skus').get()).size).toBe(2)
+  })
+
+  it('refuses a create that still sends source, writing nothing', async () => {
+    await expect(createSku(db, basePart({ grade: 'N', source: 'OEM' }))).rejects.toThrow(/source is no longer part of a SKU/)
+    expect((await db.collection('skus').get()).size).toBe(0)
+  })
+
+  it('leaves an old five-segment SKU with a source field readable and editable', async () => {
+    await db.collection('skus').doc('MS-SCRN-IP14P-N-AFT').set({
+      skuCode: 'MS-SCRN-IP14P-N-AFT', kind: 'part', skuNumber: 10050, partType: 'SCRN', model: 'IP14P', grade: 'N',
+      source: 'AFT', trackingMode: 'bulk', listPriceRetail: 12000, listPriceTier1: 11000, listPriceTier2: 10500,
+      listPriceTier3: 9500, expectedResale: 9000, active: true, quickAdd: false,
+    })
+    await updateSku(db, { skuCode: 'MS-SCRN-IP14P-N-AFT', listPriceRetail: 12500 })
+    const doc = (await db.collection('skus').doc('MS-SCRN-IP14P-N-AFT').get()).data()!
+    expect(doc.listPriceRetail).toBe(12500)
+    expect(doc.source).toBe('AFT') // never stripped
+    // …and an update can't touch it.
+    await expect(updateSku(db, { skuCode: 'MS-SCRN-IP14P-N-AFT', source: 'OEM' })).rejects.toThrow(/Unknown field: source/)
+    await deactivateSku(db, { skuCode: 'MS-SCRN-IP14P-N-AFT' })
+    expect((await db.collection('skus').doc('MS-SCRN-IP14P-N-AFT').get()).data()!.active).toBe(false)
   })
 })
