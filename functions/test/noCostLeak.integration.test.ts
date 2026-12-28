@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import type { Firestore } from 'firebase-admin/firestore'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { intakeDonor } from '../src/lib/intakeDonor.js'
 import { teardownDonor } from '../src/lib/teardownDonor.js'
 import { receivePhoneBatch } from '../src/lib/receivePhoneBatch.js'
@@ -25,6 +25,16 @@ let db: Firestore
 beforeAll(() => {
   const app = initializeApp({ projectId: 'demo-mobisource' })
   db = getFirestore(app)
+})
+
+async function seedSupplier(supplierId: string, name: string, active = true) {
+  await db.collection('suppliers').doc(supplierId).set({
+    supplierId, name, country: 'CN', contact: {}, notes: '', active,
+  })
+}
+
+beforeEach(async () => {
+  await seedSupplier('acme', 'Acme Parts')
 })
 
 afterEach(async () => {
@@ -133,11 +143,12 @@ describe('no cost field ever lands on a public doc', () => {
     })
 
     await receiveBulkShipment(db, {
-      supplier: 'Acme Parts',
+      supplierId: 'acme',
+      currency: 'USD',
       invoiceRef: 'INV-1',
       currency: 'USD',
       fxRate: 1.35,
-      lines: [{ skuCode: BATT, supplierSku: 'AC-BATT-1', qty: 10, unitCostUSD: 500 }],
+      lines: [{ skuCode: BATT, supplierSku: 'AC-BATT-1', qty: 10, unitCostOriginal: 500 }],
     } as never)
 
     const stock = (await db.collection('bulkStock').doc(BATT).get()).data()!

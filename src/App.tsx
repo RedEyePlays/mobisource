@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AuthProvider, isAtLeast, useAuth } from './AuthContext'
-import { SECTION_MIN_ROLE } from './sectionRoles'
+import { SECTION_MIN_ROLE, resolveSection } from './sectionRoles'
 import SignIn from './SignIn'
 import Home from './home/Home'
 import DonorList from './donors/DonorList'
 import DonorForm from './donors/DonorForm'
-import SkuList from './skus/SkuList'
-import SkuForm from './skus/SkuForm'
+import ProductsPage from './products/ProductsPage'
 import BuyerList from './buyers/BuyerList'
 import BuyerForm from './buyers/BuyerForm'
 import OrderList from './orders/OrderList'
 import OrderBuilder from './orders/OrderBuilder'
 import ReturnForm from './orders/ReturnForm'
-import StockList from './inventory/StockList'
 import CountScreen from './inventory/CountScreen'
 import Reports from './reports/Reports'
 import TeardownScreen from './teardown/TeardownScreen'
@@ -46,7 +44,6 @@ import {
   IconReceipt,
   IconSearch,
   IconSettings,
-  IconTag,
   IconTruck,
   IconUsers,
   IconWrench,
@@ -55,17 +52,18 @@ import { TopBarContext } from './shell/topBar'
 import { useNavBadges } from './shell/useNavBadges'
 import JumpPalette from './shell/JumpPalette'
 import { ROLE_LABEL } from './shell/roleLabel'
-import type { Buyer, SalesOrder, Sku, Supplier, TeardownProfile } from './types'
+import type { Buyer, SalesOrder, Supplier, TeardownProfile } from './types'
 
+// 'skus' and 'inventory' are gone: both live on Products now, and
+// resolveSection (src/sectionRoles.ts) maps the old keys there.
 type Section =
   | 'home'
   | 'pos'
-  | 'inventory'
+  | 'products'
   | 'count'
   | 'donors'
   | 'teardown'
   | 'teardownProfiles'
-  | 'skus'
   | 'buyers'
   | 'suppliers'
   | 'phoneBatches'
@@ -110,7 +108,9 @@ const NAV_GROUPS: NavGroup[] = [
     key: 'stock',
     label: 'Stock',
     sections: [
-      { key: 'inventory', label: 'Inventory', icon: IconBox },
+      // The catalog and its stock on one page. Count and Receiving stay
+      // separate: they're workflows, not lists.
+      { key: 'products', label: 'Products', icon: IconBox },
       { key: 'count', label: 'Count', icon: IconCheck },
       { key: 'receiving', label: 'Receiving', icon: IconTruck },
     ],
@@ -122,13 +122,6 @@ const NAV_GROUPS: NavGroup[] = [
       { key: 'phoneBatches', label: 'Phone batches', icon: IconLayers },
       { key: 'donors', label: 'Donors', icon: IconPhone },
       { key: 'teardown', label: 'Teardown', icon: IconWrench },
-    ],
-  },
-  {
-    key: 'catalog',
-    label: 'Catalog',
-    sections: [
-      { key: 'skus', label: 'SKUs', icon: IconTag },
       { key: 'teardownProfiles', label: 'Teardown profiles', icon: IconGrid },
     ],
   },
@@ -159,7 +152,7 @@ const SECTION_LABEL: Record<Section, string> = Object.fromEntries(
 const BOTTOM_TABS: { key: Section; label: string; icon: () => ReactNode }[] = [
   { key: 'home', label: 'Home', icon: IconHome },
   { key: 'pos', label: 'Sell', icon: IconCart },
-  { key: 'inventory', label: 'Stock', icon: IconBox },
+  { key: 'products', label: 'Products', icon: IconBox },
   { key: 'phoneBatches', label: 'Phones', icon: IconPhone },
 ]
 
@@ -183,7 +176,7 @@ function AppShell() {
   const { loading, user, role } = useAuth()
   const [section, setSection] = useState<Section>('home')
   const [view, setView] = useState<View>('list')
-  const [editingRecord, setEditingRecord] = useState<Sku | Buyer | TeardownProfile | Supplier | null>(null)
+  const [editingRecord, setEditingRecord] = useState<Buyer | TeardownProfile | Supplier | null>(null)
   const [returningOrder, setReturningOrder] = useState<SalesOrder | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -232,8 +225,10 @@ function AppShell() {
     )
   }
 
-  function goToSection(next: Section) {
-    setSection(next)
+  // Takes any section key, old ones included — Home still links to
+  // 'inventory', and resolveSection sends it (and 'skus') to Products.
+  function goToSection(next: string) {
+    setSection(resolveSection(next) as Section)
     setView('list')
     setEditingRecord(null)
     setReturningOrder(null)
@@ -337,7 +332,9 @@ function AppShell() {
 
         {section === 'pos' && <PosScreen />}
 
-        {section === 'inventory' && <StockList onStartCount={() => goToSection('count')} />}
+        {section === 'products' && (
+          <ProductsPage onReceiveStock={() => goToSection('receiving')} onStartCount={() => goToSection('count')} />
+        )}
 
         {section === 'count' && <CountScreen />}
 
@@ -360,22 +357,6 @@ function AppShell() {
         )}
         {section === 'teardownProfiles' && view === 'form' && (
           <TeardownProfileForm profile={editingRecord as TeardownProfile | null} onDone={() => setView('list')} />
-        )}
-
-        {section === 'skus' && view === 'list' && (
-          <SkuList
-            onCreate={() => {
-              setEditingRecord(null)
-              setView('form')
-            }}
-            onEdit={(sku) => {
-              setEditingRecord(sku)
-              setView('form')
-            }}
-          />
-        )}
-        {section === 'skus' && view === 'form' && (
-          <SkuForm sku={editingRecord as Sku | null} onDone={() => setView('list')} />
         )}
 
         {section === 'buyers' && view === 'list' && (
@@ -427,7 +408,7 @@ function AppShell() {
           <ReturnForm order={returningOrder} onDone={() => setView('list')} />
         )}
 
-        {section === 'receiving' && <ReceivingScreen />}
+        {section === 'receiving' && <ReceivingScreen onReceived={() => goToSection('products')} />}
 
         {section === 'expenses' && view === 'list' && <ExpenseList onRecord={() => setView('form')} />}
         {section === 'expenses' && view === 'form' && <ExpenseForm onDone={() => setView('list')} />}
@@ -485,7 +466,7 @@ function AppShell() {
           onClose={() => setPaletteOpen(false)}
           onJump={(key) => {
             setPaletteOpen(false)
-            goToSection(key as Section)
+            goToSection(key)
           }}
         />
       )}

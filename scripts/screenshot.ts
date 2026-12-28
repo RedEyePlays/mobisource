@@ -2,7 +2,7 @@
 // not run in CI. Against the emulator (seeded with scripts/seed.ts then
 // scripts/screenshotSeed.ts) and a running dev server, it:
 //
-//  1. renders Home, Sell and Inventory at 1440×900 and Sell at 390×844
+//  1. renders Home, Sell and Products (vs the reference Inventory frame) at 1440×900 and Sell at 390×844
 //     from the app *next to* the same frames of
 //     docs/design/mobisource-ui-reference.html, light and dark
 //     (compare-*.jpg);
@@ -10,7 +10,7 @@
 //     (screens/*.jpg);
 //  3. checks, and writes report.json + prints a summary:
 //       - no page scrolls sideways at 390px; no visible button is clipped
-//       - a staff account sees no cost or margin on Home, Inventory, Sell
+//       - a staff account sees no cost or margin on Home, Products, Sell
 //       - keyboard: "/" focuses the scan bar, Enter adds and focus returns
 //         to it, ⌘K/Ctrl+K opens the jump palette and Escape closes it
 //       - contrast: brand button text, muted text and sidebar text ≥ 4.5:1
@@ -45,11 +45,11 @@ const PHONE = { width: 390, height: 844 }
 
 // Sidebar / "More" sheet labels, in nav order.
 const SCREENS = [
-  'Home', 'Sell', 'Orders', 'Daily close', 'Inventory', 'Count', 'Receiving', 'Phone batches', 'Donors',
-  'Teardown', 'SKUs', 'Teardown profiles', 'Buyers', 'Suppliers', 'Expenses', 'Reports', 'Settings',
+  'Home', 'Sell', 'Orders', 'Daily close', 'Products', 'Count', 'Receiving', 'Phone batches', 'Donors',
+  'Teardown', 'Teardown profiles', 'Buyers', 'Suppliers', 'Expenses', 'Reports', 'Settings',
 ]
-const PHONE_TABS = ['Home', 'Sell', 'Stock', 'Phones']
-const PHONE_TAB_FOR: Record<string, string> = { Inventory: 'Stock', 'Phone batches': 'Phones' }
+const PHONE_TABS = ['Home', 'Sell', 'Products', 'Phones']
+const PHONE_TAB_FOR: Record<string, string> = { 'Phone batches': 'Phones' }
 
 const report: Record<string, unknown> = {}
 const failures: string[] = []
@@ -165,11 +165,11 @@ async function layoutChecks(page: Page, where: string) {
 }
 
 async function staffChecks(browser: Browser) {
-  console.log('Staff role: no cost or margin on Home, Inventory, Sell')
+  console.log('Staff role: no cost or margin on Home, Products, Sell')
   const staffReport: Record<string, string[]> = {}
   for (const [viewport, phone] of [[DESKTOP, false], [PHONE, true]] as const) {
     const { context, page } = await signIn(browser, 'staff@test.local', viewport, 'light')
-    for (const label of ['Home', 'Inventory', 'Sell']) {
+    for (const label of ['Home', 'Products', 'Sell']) {
       await go(page, label, phone)
       const text = await page.locator('body').innerText()
       const hits = (text.match(/[^\n]*\b(cost|margin|at cost|value on hand|stock on hand)\b[^\n]*/gi) ?? []).map((s) => s.trim())
@@ -179,6 +179,116 @@ async function staffChecks(browser: Browser) {
     await context.close()
   }
   report.staff = staffReport
+}
+
+function expect(ok: boolean, what: string, results: Record<string, boolean>) {
+  results[what] = ok
+  if (!ok) fail(what)
+}
+
+/**
+ * The brief's Products / Receiving / Opening stock tests (docs/SCHEMA.md
+ * §7, §24), against the screenshot seed: a NEXOM cable (bulk, three
+ * receive sources), an iPhone 14 Pro screen (serialized, 6 units) and
+ * unstocked SKUs. Also captures the new screens at 1440 and 390.
+ */
+async function productsChecks(browser: Browser) {
+  console.log('Products, receiving and opening stock')
+  const r: Record<string, boolean> = {}
+  const shot = (page: Page, name: string, fullPage = true) =>
+    page.screenshot({ path: `${outDir}/screens/${name}.jpg`, type: 'jpeg', quality: 80, fullPage })
+
+  for (const scheme of SCHEMES) {
+    // --- Owner, desktop ---
+    const { context, page } = await signIn(browser, 'owner@test.local', DESKTOP, scheme)
+    await go(page, 'Products', false)
+    const body = await page.locator('body').innerText()
+    expect(/#10031/.test(body) && /#10001/.test(body) && /#10014/.test(body), `${scheme}: one page shows the cable, the screen and an unstocked SKU`, r)
+    await page.locator('tr:has-text("#10001")').getByRole('button', { name: /^Show units/ }).click()
+    await page.waitForTimeout(1500)
+    expect((await page.locator('.units-table:visible tbody tr').count()) === 6, `${scheme}: expanding the screen lists its 6 units`, r)
+    await page.locator('tr:has-text("#10031")').getByRole('button', { name: /^Show stock details/ }).click()
+    await page.waitForTimeout(1500)
+    const receipts = await page.locator('.receive-list:visible li').allInnerTexts()
+    expect(receipts.length === 3, `${scheme}: expanding the cable shows its 3 receive sources`, r)
+    expect(receipts.join(' ').includes('Opening stock') && receipts.join(' ').includes('NEXOM Canada') && receipts.join(' ').includes('INV-4471'), `${scheme}: cable receipts name opening stock, the CAD receipt's supplier and the old receipt`, r)
+    await shot(page, `products-expanded-1440-${scheme}`)
+
+    // Opening stock: bulk only, $0 needs confirming.
+    await page.getByRole('button', { name: 'Opening stock', exact: true }).first().click()
+    await page.waitForTimeout(500)
+    const panel = page.getByRole('dialog', { name: 'Opening stock' })
+    await panel.getByPlaceholder('Search name, SKU # or code').fill('10001')
+    expect((await panel.locator('button.card').count()) === 0, `${scheme}: opening stock doesn't offer a serialized SKU`, r)
+    await panel.getByPlaceholder('Search name, SKU # or code').fill('10031')
+    await panel.locator('button.card').first().click()
+    await panel.getByLabel('Qty').fill('50')
+    await panel.getByLabel('Unit cost (CAD)').fill('0')
+    await shot(page, `opening-stock-1440-${scheme}`, false)
+    await panel.getByRole('button', { name: 'Add opening stock' }).click()
+    await page.waitForTimeout(400)
+    expect(await panel.getByRole('alert').getByText(/\$0\.00 cost/).isVisible(), `${scheme}: a $0 line asks for confirmation`, r)
+    expect(await panel.getByRole('button', { name: 'Add opening stock' }).isDisabled(), `${scheme}: submit stays disabled until $0 is confirmed`, r)
+    await shot(page, `opening-stock-zero-1440-${scheme}`, false)
+    await panel.getByRole('button', { name: 'Cancel' }).click()
+
+    // Receiving: CAD invoice has no rate; USD pre-fills Settings' rate.
+    await go(page, 'Receiving', false)
+    await page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'NEXOM Canada' })
+    await page.getByRole('radio', { name: 'USD' }).first().click()
+    expect((await page.getByLabel('FX rate (USD→CAD)').inputValue()) === '1.37', `${scheme}: USD invoice pre-fills the default rate`, r)
+    await page.getByRole('radio', { name: 'CAD' }).first().click()
+    expect((await page.getByLabel('FX rate (USD→CAD)').count()) === 0, `${scheme}: CAD invoice asks for no FX rate`, r)
+    expect(await page.getByText('Unit cost (CAD)').first().isVisible(), `${scheme}: CAD line costs are labelled CAD`, r)
+    await shot(page, `receiving-cad-1440-${scheme}`)
+    await context.close()
+
+    // --- Owner, phone ---
+    const phone = await signIn(browser, 'owner@test.local', PHONE, scheme)
+    await go(phone.page, 'Products', true)
+    expect((await phone.page.locator('.data-card').count()) > 0 && (await phone.page.locator('table.table-base:visible').count()) === 0, `${scheme} @390: rows become cards`, r)
+    await phone.page.locator('.data-card:has-text("#10001")').getByRole('button', { name: 'Units' }).click()
+    await phone.page.waitForTimeout(1500)
+    await layoutChecks(phone.page, `Products expanded @390 ${scheme}`)
+    await shot(phone.page, `products-expanded-390-${scheme}`)
+    await go(phone.page, 'Receiving', true)
+    await phone.page.getByLabel('Supplier', { exact: true }).selectOption({ label: 'NEXOM Canada' })
+    await phone.page.getByRole('radio', { name: 'CAD' }).first().click()
+    await layoutChecks(phone.page, `Receiving CAD @390 ${scheme}`)
+    await shot(phone.page, `receiving-cad-390-${scheme}`)
+    await phone.context.close()
+  }
+
+  // --- Staff: no cost/value/avg cost, no New product / Opening stock, old links land on Products ---
+  for (const [viewport, isPhone] of [[DESKTOP, false], [PHONE, true]] as const) {
+    const { context, page } = await signIn(browser, 'staff@test.local', viewport, 'light')
+    const w = viewport.width
+    await go(page, 'Home', isPhone)
+    const view = page.getByRole('button', { name: 'View', exact: true }).first()
+    if (await view.count()) {
+      await view.click() // Home's low-stock link still targets the old 'inventory' key
+      await settle(page)
+      expect((await page.locator('.topbar').innerText()).includes('Products'), `staff @${w}: Home's attention link lands on Products`, r)
+    } else {
+      expect(false, `staff @${w}: Home shows a low-stock View link`, r)
+    }
+    await go(page, 'Products', isPhone)
+    if (isPhone) {
+      await page.locator('.data-card:has-text("#10031")').getByRole('button', { name: 'Stock details' }).click()
+    } else {
+      await page.locator('tr:has-text("#10031")').getByRole('button', { name: /^Show stock details/ }).click()
+    }
+    await page.waitForTimeout(1500)
+    const text = await page.locator('body').innerText()
+    expect(!/\b(cost|value|avg|average)\b/i.test(text), `staff @${w}: no cost, value or avg cost on Products (cable expanded)`, r)
+    expect((await page.getByRole('button', { name: /^(New product|Opening stock|Receive stock)$/ }).count()) === 0, `staff @${w}: no New product / Opening stock / Receive stock`, r)
+    expect((await page.locator('.receive-list:visible').count()) === 0, `staff @${w}: no receipt history`, r)
+    await shot(page, `products-staff-${w}-light`)
+    await context.close()
+  }
+
+  for (const [k, v] of Object.entries(r)) console.log(`  ${v ? '✓' : '✗'} ${k}`)
+  report.products = r
 }
 
 async function keyboardChecks(browser: Browser) {
@@ -279,10 +389,10 @@ async function run() {
   for (const scheme of SCHEMES) {
     const ref = await referenceFrames(browser, scheme)
     const desk = await signIn(browser, 'owner@test.local', DESKTOP, scheme)
-    for (const label of ['Home', 'Sell', 'Inventory']) {
+    for (const [label, frame] of [['Home', 'Home'], ['Sell', 'Sell'], ['Products', 'Inventory']] as const) {
       await go(desk.page, label, false)
       const shot = await desk.page.screenshot()
-      await sideBySide(browser, shot, ref[label], `${label} · 1440×900 · ${scheme}`, `${outDir}/compare-${slug(label)}-1440-${scheme}.jpg`)
+      await sideBySide(browser, shot, ref[frame], `${label} · 1440×900 · ${scheme}`, `${outDir}/compare-${slug(label)}-1440-${scheme}.jpg`)
     }
     await desk.context.close()
     const phone = await signIn(browser, 'owner@test.local', PHONE, scheme)
@@ -307,6 +417,7 @@ async function run() {
   report.layout390 = layout
 
   await staffChecks(browser)
+  await productsChecks(browser)
   await keyboardChecks(browser)
   await contrastChecks(browser)
 

@@ -5,6 +5,7 @@ import { db } from '../firebase'
 import PageHeader from '../components/PageHeader'
 import DataList from '../components/DataList'
 import type { DataListColumn } from '../components/DataList'
+import { receiptCurrency } from './receiptCurrency'
 import type { BulkReceipt } from '../types'
 
 export default function PendingReceiptsList({ onSelect }: { onSelect: (receipt: BulkReceipt) => void }) {
@@ -33,6 +34,7 @@ export default function PendingReceiptsList({ onSelect }: { onSelect: (receipt: 
   const columns: DataListColumn<BulkReceipt>[] = [
     { key: 'supplier', header: 'Supplier', cardTitle: true, cell: (r) => r.supplier },
     { key: 'invoice', header: 'Invoice', cardSubtitle: true, cell: (r) => r.invoiceRef },
+    { key: 'currency', header: 'Currency', cell: (r) => receiptCurrency(r) },
     { key: 'lines', header: 'Lines', cell: (r) => r.lines.length },
   ]
 

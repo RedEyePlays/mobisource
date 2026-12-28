@@ -20,3 +20,18 @@ export const PROFIT_REPORTS_MIN_ROLE: Role = 'manager'
 export function canViewProfitReports(role: Role | null): boolean {
   return isAtLeast(role, PROFIT_REPORTS_MIN_ROLE) && isAtLeast(role, SECTION_MIN_ROLE.reports ?? 'staff')
 }
+
+/**
+ * Section keys that used to be their own pages and now live on Products
+ * (the catalog and its stock on one page). Old links — Home's attention
+ * rows, any caller still passing the old key — land on Products instead
+ * of on a blank screen.
+ */
+export const SECTION_ALIASES: Readonly<Record<string, string>> = {
+  skus: 'products',
+  inventory: 'products',
+}
+
+export function resolveSection(key: string): string {
+  return SECTION_ALIASES[key] ?? key
+}

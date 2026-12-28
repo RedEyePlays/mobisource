@@ -17,8 +17,8 @@ export type { PrinterDpi }
 
 /**
  * The price-line default for a SKU label: on for an accessory, off for a
- * part. One place this decision is made — src/skus/SkuList.tsx and
- * SkuForm.tsx both use it, so the default can't drift between the two
+ * part. One place this decision is made — src/products/ (ProductsPage,
+ * PrintLabelDialog) and SkuForm.tsx all use it, so the default can't drift between the two
  * print entry points.
  */
 export function defaultShowPrice(kind: SkuKind | undefined): boolean {
@@ -41,7 +41,8 @@ export interface HarvestedLabelFields {
  * display name, built via `skuLabel()` (src/lib/labels.ts) rather than
  * reformatted here or in the print service. `priceCents`/`showPrice`/
  * `printDateLabel` control the optional retail-price line — see
- * src/skus/SkuList.tsx/SkuForm.tsx for the on/off default per SKU kind.
+ * src/products/PrintLabelDialog.tsx and src/skus/SkuForm.tsx for the
+ * on/off default per SKU kind.
  */
 export interface SkuLabelFields {
   skuCode: string
